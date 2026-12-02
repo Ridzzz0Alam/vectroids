@@ -4,11 +4,12 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 **PLAN.md**: checkboxes plus the per-task Progress Log at the bottom.
 
 ## Status
-- **41 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
+- **42 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
   Phase 9 (physics thread) is complete: 9.1 (gui, Claude) + 9.2 (the TUI runs the same
-  model, GLM) + 9.3 (gui file tests, GLM). Phase 10 started: **10.1 done** (Dioxus SVG view,
-  `cargo run -p vectroids-gui --release` shows the attract screen; no keyboard until 10.3).
-  Phase 11 (hand-in) remains.
+  model, GLM) + 9.3 (gui file tests, GLM). Phase 10: **10.1 done** (Dioxus SVG view),
+  **10.2 done** (`assets/style.css`: neon `#glow` filter + scanlines + vignette; `view.rs`
+  grew the `<defs>`, `main.rs` the `Stylesheet`/`.screen` — needs a manual GUI look);
+  **no keyboard until 10.3**. Phase 11 (hand-in) remains.
 - Verified at handoff time: build, test (**196 core + 6 gameplay + 6 settings + 36 TUI + 10 doc tests = 254 passing**), clippy `-D warnings`, `cargo fmt`, and
   `cargo doc --no-deps` (now warning-free, enforced by `#![warn(missing_docs)]` in core).
 - Full game loop exists: title (attract) → play through waves → game over → initials →
@@ -33,13 +34,13 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 | 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3, 9.1, 10.1 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs` + core `hud.rs`, the GUI physics thread, the Dioxus SVG view (`view.rs`, `main.rs`) |
 
 ## Next tasks
-- **GLM ([Light]):** 10.2 `style.css` (neon glow, scanlines, vignette); PLAN.md has notes
-  from 10.1 on where the `<filter>` goes and how to load the stylesheet.
 - **Claude / Kimi ([Hard]):** 10.3 keyboard → `Cmd::Input` (root `div` with `tabindex`,
   `onkeydown`/`onkeyup`, real key-ups, no timed-release fallback).
 - Then 10.4 (HTML HUD overlays, settings panel), optional 10.5 sound, Phase 11 hand-in.
-- Human: run the GUI (attract mode renders and moves smoothly; closing the window exits
-  cleanly) and the TUI (now on its own physics thread since 9.2); record the README GIF.
+- Human: run the GUI (attract mode renders and moves smoothly; neon glow, scanlines and
+  vignette visible since 10.2 — if the glow costs frames, see the 10.2 note in PLAN.md;
+  closing the window exits cleanly) and the TUI (now on its own physics thread since 9.2);
+  record the README GIF.
 
 ## Design decisions to know
 - `game/` is split: `mod.rs` (`GameState`, `Scene`, `step`, `SYSTEMS`), `world.rs`
@@ -103,3 +104,14 @@ Agents ran **in parallel several times and overwrote each other's files** before
 the user is the **sole author** (no co-author trailers, no AI attribution), commit only when
 asked, **one task per commit**, and stage only that task's files (check `git status` against
 the Progress Log first). Still prefer one agent at a time.
+
+## 10.2 (done 2026-12-02)
+- The GUI now loads `assets/style.css` via `document::Stylesheet { href: asset!("/assets/style.css") }`
+  (dev asset resolution serves it from the crate's `assets/` dir — verified in dioxus-desktop 0.7.10).
+- Neon glow = SVG filter `<filter id="glow">` (feGaussianBlur 0.9 + feMerge) in `view.rs`'s
+  `<defs>`, applied by CSS to `svg.playfield > g`. If frames drop, lower `GLOW_BLUR` or
+  glow the polylines only.
+- Dioxus rsx quirk to remember: SVG attributes with no dioxus mapping (`in`, `result`,
+  `stdDeviation`) are written as string-literal attribute names (`"in": "blur"`) and are
+  emitted verbatim — no `dangerous_inner_html` needed.
+- Needs a manual GUI run: attract mode + glow + scanlines + vignette look right.

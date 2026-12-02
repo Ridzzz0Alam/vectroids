@@ -14,6 +14,8 @@ use crate::physics_thread::Snapshot;
 const STROKE_WIDTH: f32 = 0.45;
 /// Radius of a point (stars, particles, bullets) in world units.
 const DOT_RADIUS: f32 = 0.4;
+/// Gaussian blur of the neon-glow filter (see `assets/style.css`), in world units.
+const GLOW_BLUR: f32 = 0.9;
 
 /// One SVG element to draw, already in Screen (SVG user) units.
 #[derive(Clone, Debug, PartialEq)]
@@ -156,6 +158,23 @@ pub fn Playfield(snapshot: ReadSignal<Snapshot>) -> Element {
             preserve_aspect_ratio: "xMidYMid meet",
             width: "100%",
             height: "100%",
+            defs {
+                filter {
+                    id: "glow",
+                    x: "-10%",
+                    y: "-10%",
+                    width: "120%",
+                    height: "120%",
+                    // The blur halo of every stroke, merged back with the crisp original
+                    // (neon). These SVG attributes have no rsx mapping, so their names are
+                    // string literals: they are emitted unchanged.
+                    feGaussianBlur { "in": "SourceGraphic", "stdDeviation": "{GLOW_BLUR}", "result": "blur" }
+                    feMerge {
+                        feMergeNode { "in": "blur" }
+                        feMergeNode { "in": "SourceGraphic" }
+                    }
+                }
+            }
             rect { width: "{WORLD_W}", height: "{WORLD_H}", fill: "black" }
             g {
                 // Screen is y-up like the world; SVG is y-down.

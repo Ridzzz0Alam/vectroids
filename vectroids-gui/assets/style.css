@@ -1,0 +1,64 @@
+/* Vectroids desktop (A2): the CRT look around the SVG playfield.
+   The glow comes from the SVG `<filter id="glow">` defined in `view.rs`. */
+
+/* A full-bleed black page with no default margins/borders showing. */
+html,
+body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: black;
+    overflow: hidden;
+}
+
+/* The window container: everything is absolutely positioned inside it. */
+.screen {
+    position: fixed;
+    inset: 0;
+    background: black;
+    overflow: hidden;
+}
+
+/* Neon glow: every stroke on the playfield is blurred and merged back with
+   its crisp original, widening the light around each line into a halo.
+   `stroke-linecap: round` gives the glowing endpoints a clean shape. */
+svg.playfield > g {
+    filter: url(#glow);
+    stroke-linecap: round;
+}
+
+/* Scanlines: faint alternating dark stripes, like a CRT photo. */
+.screen::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 0, 0, 0.28) 3px
+    );
+    mix-blend-mode: multiply;
+}
+
+/* CRT vignette: the corners fall off into darkness. */
+.screen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: radial-gradient(
+        ellipse at center,
+        rgba(0, 0, 0, 0) 55%,
+        rgba(0, 0, 0, 0.35) 100%
+    );
+}
+
+/* Notices (file/load errors) must sit above the scanline/vignette overlays. */
+.notice {
+    z-index: 2;
+}

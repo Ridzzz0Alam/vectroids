@@ -72,11 +72,17 @@ impl PartialEq for Physics {
 #[component]
 fn App() -> Element {
     let started = use_hook(start_physics);
-    match started {
-        Ok((physics, notice)) => rsx! { Game { physics, notice } },
-        Err(message) => rsx! {
-            div { style: "color: #ff6060; font-family: monospace; padding: 2em;", "{message}" }
-        },
+    rsx! {
+        document::Stylesheet { href: asset!("/assets/style.css") }
+        {match started {
+            Ok((physics, notice)) => rsx! { Game { physics, notice } },
+            Err(message) => rsx! {
+                div {
+                    style: "color: #ff6060; font-family: monospace; padding: 2em; z-index: 2;",
+                    "{message}"
+                }
+            },
+        }}
     }
 }
 
@@ -116,10 +122,11 @@ fn Game(physics: Physics, notice: Option<String>) -> Element {
 
     rsx! {
         div {
-            style: "position: fixed; inset: 0; background: black; overflow: hidden;",
+            class: "screen",
             Playfield { snapshot: frame }
             if let Some(text) = notice() {
                 div {
+                    class: "notice",
                     style: "position: absolute; left: 1em; bottom: 1em; color: #ffd060; font-family: monospace;",
                     "{text}"
                 }
