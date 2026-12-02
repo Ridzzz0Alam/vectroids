@@ -80,6 +80,7 @@ pub fn draw_list(state: &GameState) -> Vec<DrawCmd> {
             color: d.current_color(),
         }
     }));
+    crate::trails::push_trails(&mut cmds, state);
     if let Some(ship) = state.ship.as_ref().filter(|s| ship_visible(s)) {
         push_outline(
             &mut cmds,

@@ -19,6 +19,7 @@ use crate::{
     particles::{Debris, Particle},
     score::HighScores,
     starfield::{Star, new_field},
+    trails::Trail,
 };
 
 pub use flow::{
@@ -78,6 +79,7 @@ const SYSTEMS: &[System] = &[
     world::update_particles,
     flow::check_wave,
     flow::update_scene,
+    crate::trails::update_trail,
 ];
 
 /// Everything in the world. Contains no I/O and no clock; randomness comes from `rng`.
@@ -117,6 +119,8 @@ pub struct GameState {
     pub debris: Vec<Debris>,
     /// The drifting background starfield.
     pub stars: Vec<Star>,
+    /// The ship's recent positions, drawn as a fading trail (visual only).
+    pub ship_trail: Trail,
     /// What happened during the last step (cleared at the start of each step).
     pub events: Vec<GameEvent>,
     /// Seconds of unpaused game time since the start (drives flicker and blinking).
@@ -146,6 +150,7 @@ impl GameState {
             saucer_timer: saucers::saucer_interval(Difficulty::Normal).0,
             difficulty: Difficulty::Normal,
             stars,
+            ship_trail: Trail::default(),
             rng,
             score: 0,
             lives: START_LIVES,

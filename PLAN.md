@@ -353,7 +353,7 @@ Config file format: simple `key = value` lines (`difficulty = 2`, `starfield = t
 
 ## 6. Stretch goals (only if time remains)
 - [x] Polygon-accurate collision (segment intersection) after the circle broad-phase
-- Motion trails (keep last N positions, draw dimmer)
+- [x] Motion trails (keep last N positions, draw dimmer)
 - Two-player co-op on one keyboard
 - Power-ups (shield, spread shot, slow-mo)
 - Replays: record inputs + RNG seed, play back deterministically (possible because `step` is pure)
@@ -426,3 +426,4 @@ Config file format: simple `key = value` lines (`difficulty = 2`, `starfield = t
 2026-12-02 | Claude Opus 5.5 | fix (10.1) | GUI bullets were drawn exactly like stars (r 0.4 dots), so shots seemed missing. `view::dot_radius(color)`: `theme::BULLET` / `theme::SAUCER_BULLET` dots at r 0.8, stars/sparks stay 0.4 (view-only, core unchanged). 1 new test; checked live; all checks pass (299).
 2026-12-02 | Claude Opus 5.5 | fix (2.x/5.3) | Live TUI run in its own conhost window (real key down/up events, screenshots). Verified: title, Enter starts, rotate/thrust/fire (score 0 -> 360 from a spinning spray), hyperspace, F hides FPS, P pause overlay, ~58 FPS, high score read from the shared `scores.txt`, Q/Esc quit restores a clean prompt. Fixed: bullets were one Braille dot like the stars - `draw::point_dots` lights a 2x2 block for `theme::BULLET`/`SAUCER_BULLET`; overlay boxes had no padding (help text touched the border) - `Padding::horizontal(1)` + 2 cols. 1 new test; all checks pass (300).
 2026-12-02 | Claude Opus 5.5 | 6 (stretch) | Polygon-accurate collision: `collides` keeps a wrap-aware circle broad phase (bounding radius now covers rock vertices that poke past the collision radius), then `outlines_touch` tests the real outlines — edge crossings + containment for polygon pairs, circle-vs-polygon for bullets; `segments_intersect`, `point_in_polygon`, `circle_touches_polygon`, `polygons_touch` in collision.rs. Near-misses that used to count (bullet beside the ship's nose, rocks grazing the stern notch) now miss. 6 new tests; no existing test needed changes.
+2026-12-02 | Claude Opus 5.5 | 6 (stretch) | Motion trails: new `trails.rs` — `Trail` (last 14 ship positions, sampled at 40 Hz independent of `dt`, restarts after hyperspace/respawn jumps, fades out after death, wrap-aware segments) stored as `GameState.ship_trail`, updated by a new `update_trail` system; `push_trails` draws it dimmer with age plus a short streak behind each bullet, before the solid shapes. Front-ends unchanged (plain `DrawCmd::Line`s). 9 new tests; all checks pass. Needs a manual TUI/GUI look.

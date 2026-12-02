@@ -23,6 +23,7 @@ pub mod score;
 pub mod shapes;
 pub mod starfield;
 pub mod theme;
+pub mod trails;
 
 pub use config::{ColourTheme, Config, ConfigError, Difficulty};
 pub use effects::GameEvent;
