@@ -85,6 +85,11 @@ keyboard straight back to the game.
 - A flying **saucer** crosses the screen and shoots at you: the large one fires randomly,
   the small one *aims* — it appears once you reach 10,000 points. 200 / 1000 points to
   shoot it down.
+- Hits are exact: a quick circle test rules out far-apart pairs, then the real
+  wireframe outlines are checked (edges crossing, one shape inside the other), so a
+  bullet that passes the ship's nose or a rock grazing its notch is a near-miss, not a death.
+- The ship leaves a fading trail of its last positions and every shot has a short
+  streak, both drawn dim underneath the solid shapes.
 - Three lives, one extra life per 10,000 points, 3 seconds of blinking invulnerability
   after a respawn.
 - Top-10 high scores persist in `scores.txt` next to the game; `vectroids.cfg`
@@ -133,8 +138,9 @@ keyboard straight back to the game.
   on the front-end's own thread; rendering targets ~60 FPS. Nothing depends on
   the frame rate ([vectroids-tui/src/physics.rs](vectroids-tui/src/physics.rs),
   [vectroids-gui/src/physics_thread.rs](vectroids-gui/src/physics_thread.rs)).
-- The whole screen wraps like a torus: distances, collisions and drawing are all
-  wrap-aware, with ghost copies drawn across the edges.
+- The whole screen wraps like a torus: distances, collisions (circle broad phase, then
+  outline narrow phase in [collision.rs](vectroids-core/src/collision.rs)), trails and
+  drawing are all wrap-aware, with ghost copies drawn across the edges.
 
 ## Techniques used
 
@@ -157,7 +163,7 @@ adds the last three — and both run on the same core with the same draw list.
 vectroids-core/            no dependencies; all game logic
 ├── src/math/              Vec2 with phantom units, transforms, wrap, RNG
 ├── src/entity/            ship, asteroid, bullet, saucer + the Entity trait
-├── src/…                  shapes, particles, collision, effects, starfield,
+├── src/…                  shapes, particles, collision, effects, starfield, trails,
 │                          render (draw list), config, score, game/ (scenes & waves)
 └── tests/                 gameplay + settings (file) integration tests
 vectroids-tui/             Ratatui terminal front-end
@@ -179,6 +185,6 @@ vectroids-gui/             Dioxus desktop front-end
   never a failure.
 - Randomness is a tiny deterministic xorshift (`math/rng.rs`), so every test can pin a
   seed; the games themselves seed from the clock, core never reads it.
-- 296 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
+- 315 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
   unit mixing, both `macro_rules!` failure cases, and file-level tests using real
   temporary files.
