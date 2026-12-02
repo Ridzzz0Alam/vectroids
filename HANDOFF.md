@@ -4,12 +4,13 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 **PLAN.md**: checkboxes plus the per-task Progress Log at the bottom.
 
 ## Status
-- **42 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
+- **43 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
   Phase 9 (physics thread) is complete: 9.1 (gui, Claude) + 9.2 (the TUI runs the same
   model, GLM) + 9.3 (gui file tests, GLM). Phase 10: **10.1 done** (Dioxus SVG view),
   **10.2 done** (`assets/style.css`: neon `#glow` filter + scanlines + vignette; `view.rs`
   grew the `<defs>`, `main.rs` the `Stylesheet`/`.screen` — needs a manual GUI look);
-  **no keyboard until 10.3**. Phase 11 (hand-in) remains.
+  **10.3 done** (keyboard: `keys.rs` + focusable root in `main.rs`; the GUI is playable).
+  Phase 11 (hand-in) remains.
 - Verified at handoff time: build, test (**196 core + 6 gameplay + 6 settings + 36 TUI + 10 doc tests = 254 passing**), clippy `-D warnings`, `cargo fmt`, and
   `cargo doc --no-deps` (now warning-free, enforced by `#![warn(missing_docs)]` in core).
 - Full game loop exists: title (attract) → play through waves → game over → initials →
@@ -31,13 +32,13 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 |---|---|---|
 | 1.2–1.6, 2.1 | Kimi | Maths, phantom units, RNG, TUI loop |
 | 2.2, 2.3, 3.1, 3.4, 3.6, 4.2, 4.4–4.6, 5.2, 5.3, 5.5, 5.6, 6.2, 7.1–7.3, 8.2 | GLM | Draw list, shapes, asteroids, gameplay tests, dust/sparks/flame flicker, shake + `shake_offset`, starfield, per-size theme, `hud.rs`, `screens.rs`, `config.rs`, `tests/settings.rs`, saucer explosion + red saucer bullets, README, rustdoc completeness |
-| 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3, 9.1, 10.1 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs` + core `hud.rs`, the GUI physics thread, the Dioxus SVG view (`view.rs`, `main.rs`) |
+| 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3, 9.1, 10.1, 10.3 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs` + core `hud.rs`, the GUI physics thread, the Dioxus SVG view (`view.rs`, `main.rs`), GUI keyboard (`keys.rs`) |
 
 ## Next tasks
-- **Claude / Kimi ([Hard]):** 10.3 keyboard → `Cmd::Input` (root `div` with `tabindex`,
-  `onkeydown`/`onkeyup`, real key-ups, no timed-release fallback).
-- Then 10.4 (HTML HUD overlays, settings panel), optional 10.5 sound, Phase 11 hand-in.
-- Human: run the GUI (attract mode renders and moves smoothly; neon glow, scanlines and
+- **GLM ([Light]):** 10.4 HTML HUD overlays + settings panel (PLAN.md has notes from 10.3:
+  FPS toggle, stop key events bubbling out of form inputs). Optional 10.5 sound, then 11.1 README.
+- **Claude / Kimi ([Hard]):** 11.2 final A2 review.
+- Human: run the GUI (play it: arrows/WASD, Space, Shift/H, P, Enter, Esc/Q quits; alt-tab while thrusting must not leave the ship thrusting; neon glow, scanlines and
   vignette visible since 10.2 — if the glow costs frames, see the 10.2 note in PLAN.md;
   closing the window exits cleanly) and the TUI (now on its own physics thread since 9.2);
   record the README GIF.

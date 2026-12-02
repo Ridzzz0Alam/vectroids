@@ -10,8 +10,12 @@ use dioxus::{
     desktop::{Config, LogicalSize, WindowBuilder},
     prelude::*,
 };
-use vectroids_core::{GameState, HighScores, config};
-use vectroids_gui::{physics_thread::PhysicsThread, view::Playfield};
+use vectroids_core::{Action, GameState, HighScores, config};
+use vectroids_gui::{
+    keys::{HeldKeys, Key},
+    physics_thread::{Cmd, PhysicsThread},
+    view::Playfield,
+};
 
 /// How often the render loop looks for a new snapshot (~60 Hz).
 const FRAME: Duration = Duration::from_micros(16_667);
@@ -120,9 +124,46 @@ fn Game(physics: Physics, notice: Option<String>) -> Element {
     let stopper = physics.0.clone();
     use_drop(move || stopper.shared().running.store(false, Ordering::Release));
 
+    // Keyboard: real key-down/up events from the focused root become `Cmd::Input` edges.
+    let mut held = use_signal(HeldKeys::new);
+    let on_down = physics.0.clone();
+    let on_up = physics.0.clone();
+    let on_blur = physics.0.clone();
+
     rsx! {
         div {
             class: "screen",
+            // Focusable and focused at start, so key events reach it without a click first.
+            tabindex: "0",
+            autofocus: true,
+            style: "outline: none;",
+            onmounted: move |event| async move {
+                let _ = event.set_focus(true).await;
+            },
+            onkeydown: move |event| {
+                let code = event.code();
+                if Action::try_from(Key(code)).is_ok() {
+                    event.prevent_default(); // no page scrolling on Space / arrows
+                }
+                match held.write().press(code) {
+                    Some(Action::Quit) => dioxus::desktop::window().close(),
+                    Some(action) => {
+                        on_down.send(Cmd::Input(action, true));
+                    }
+                    None => {}
+                }
+            },
+            onkeyup: move |event| {
+                if let Some(action) = held.write().release(event.code()) {
+                    on_up.send(Cmd::Input(action, false));
+                }
+            },
+            // Focus gone (alt-tab): key-ups won't arrive, so let go of everything now.
+            onblur: move |_| {
+                for action in held.write().release_all() {
+                    on_blur.send(Cmd::Input(action, false));
+                }
+            },
             Playfield { snapshot: frame }
             if let Some(text) = notice() {
                 div {
