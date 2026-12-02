@@ -5,7 +5,7 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::Line,
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Block, Borders, Clear, Padding, Paragraph},
 };
 use vectroids_core::{HighScores, Scene, score::NAME_LEN};
 
@@ -152,12 +152,13 @@ fn overlay(frame: &mut Frame, lines: Vec<Line<'static>>) {
         .iter()
         .map(|line| (line.width().min(60)) as u16)
         .fold(0u16, u16::max)
-        + 2;
+        + 4; // border plus one space of padding on each side
     let box_area = centre(area, width, height);
 
     frame.render_widget(Clear, box_area);
     let block = Block::default()
         .borders(Borders::ALL)
+        .padding(Padding::horizontal(1))
         .style(Style::new().fg(ACCENT));
     let text = Paragraph::new(lines)
         .block(block)

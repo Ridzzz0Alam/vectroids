@@ -5,12 +5,26 @@ use ratatui::{
     symbols::Marker,
     widgets::canvas::{Canvas, Line, Points},
 };
-use vectroids_core::{DrawCmd, Rgb, Screen, Vec2, Viewport, WORLD_H, WORLD_W};
+use vectroids_core::{DrawCmd, Rgb, Screen, Vec2, Viewport, WORLD_H, WORLD_W, theme};
 
 /// Horizontal dots per Braille cell.
 const DOTS_X_PER_CELL: f32 = 2.0;
 /// Vertical dots per Braille cell.
 const DOTS_Y_PER_CELL: f32 = 4.0;
+
+/// Dot offsets for an ordinary point (stars, sparks): a single Braille dot.
+const SINGLE_DOT: &[(f64, f64)] = &[(0.0, 0.0)];
+/// Dot offsets for a bullet: a 2x2 block, so shots stand out from the one-dot starfield.
+const BULLET_DOTS: &[(f64, f64)] = &[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+
+/// Which Braille dots to light for a point of `color`, relative to its position.
+fn point_dots(color: Rgb) -> &'static [(f64, f64)] {
+    if color == theme::BULLET || color == theme::SAUCER_BULLET {
+        BULLET_DOTS
+    } else {
+        SINGLE_DOT
+    }
+}
 
 /// Builds the letterboxing, shaking viewport that maps the world into `area`'s Braille dots.
 fn viewport_for(area: Rect, shake: Vec2<Screen>) -> Viewport {
@@ -59,10 +73,11 @@ pub fn render(frame: &mut Frame, cmds: &[DrawCmd], shake: Vec2<Screen>) {
                     }
                     DrawCmd::Point { p, color } => {
                         let at = viewport.to_screen(*p);
-                        ctx.draw(&Points::new(
-                            &[(at.x as f64, at.y as f64)],
-                            to_color(*color),
-                        ));
+                        let dots: Vec<(f64, f64)> = point_dots(*color)
+                            .iter()
+                            .map(|(dx, dy)| (at.x as f64 + dx, at.y as f64 + dy))
+                            .collect();
+                        ctx.draw(&Points::new(&dots, to_color(*color)));
                     }
                 }
             }
@@ -132,6 +147,37 @@ mod tests {
                 .iter()
                 .all(|&(_, _, fg)| fg == Color::Rgb(0, 255, 255))
         );
+    }
+
+    /// Total Braille dots lit across the buffer (each set bit of a U+28xx symbol is one dot).
+    fn lit_dots(buffer: &Buffer) -> u32 {
+        buffer
+            .content()
+            .iter()
+            .filter_map(|cell| cell.symbol().chars().next())
+            .map(|c| c as u32)
+            .filter(|code| (0x2800..=0x28FF).contains(code))
+            .map(|code| (code - 0x2800).count_ones())
+            .sum()
+    }
+
+    #[test]
+    fn bullets_light_a_two_by_two_block_and_stars_one_dot() {
+        let at = Vec2::new(90.0, 52.0);
+        for (color, dots) in [
+            (theme::BULLET, 4),
+            (theme::SAUCER_BULLET, 4),
+            (theme::STAR_NEAR, 1),
+            (theme::SPARK, 1),
+        ] {
+            let buffer = render_to_buffer(
+                40,
+                12,
+                &[DrawCmd::Point { p: at, color }],
+                Vec2::<Screen>::new(0.0, 0.0),
+            );
+            assert_eq!(lit_dots(&buffer), dots, "{color:?}");
+        }
     }
 
     #[test]
