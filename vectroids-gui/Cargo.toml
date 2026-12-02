@@ -5,5 +5,6 @@ edition = "2024"
 
 [dependencies]
 dioxus = { version = "0.7.10", features = ["desktop"] }
+rodio = "0.23.0"
 tokio = { version = "1.54.1", features = ["time"] }
 vectroids-core = { version = "0.1.0", path = "../vectroids-core" }

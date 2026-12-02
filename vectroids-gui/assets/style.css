@@ -20,11 +20,9 @@ body {
     overflow: hidden;
 }
 
-/* Neon glow: every stroke on the playfield is blurred and merged back with
-   its crisp original, widening the light around each line into a halo.
-   `stroke-linecap: round` gives the glowing endpoints a clean shape. */
+/* Neon glow: `view.rs` puts `filter: url(#glow)` (the SVG filter defined in its `<defs>`)
+   directly on the playfield group, since 10.4 lets the settings panel switch it off. */
 svg.playfield > g {
-    filter: url(#glow);
     stroke-linecap: round;
 }
 
@@ -59,6 +57,195 @@ svg.playfield > g {
 }
 
 /* Notices (file/load errors) must sit above the scanline/vignette overlays. */
+.notice {
+    z-index: 2;
+}
+
+/* ---- 10.4: HTML overlays (HUD, scene screens, settings panel) ---------------------- */
+
+/* Shared look: dim violet-grey monospace like the vector HUD text. */
+:root {
+    --ui-text: #ebebeb;
+    --ui-dim: #8c8ca0;
+    --ui-accent: #00ffff;
+    --ui-panel: rgba(4, 10, 16, 0.92);
+    --ui-border: #16495a;
+}
+
+/* The top-right HUD strip: lives, wave, optional FPS. Above the vignette. */
+.hud {
+    position: fixed;
+    top: 0.6em;
+    right: 1em;
+    z-index: 2;
+    display: flex;
+    gap: 1.4em;
+    font-family: monospace;
+    color: var(--ui-accent);
+    font-size: 15px;
+    letter-spacing: 0.08em;
+    pointer-events: none;
+}
+
+/* Full-screen stage that centres one scene box. Above the vignette, below the panel. */
+.overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    font-family: monospace;
+}
+
+/* One bordered scene box. */
+.overlay > .box {
+    min-width: 34em;
+    max-width: 90vw;
+    padding: 1.2em 2em;
+    text-align: center;
+    color: var(--ui-text);
+    font-size: 15px;
+    line-height: 1.7;
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    box-shadow: 0 0 14px rgba(0, 255, 255, 0.25);
+}
+
+/* Headings and prompts (box accent), small help lines (dim), spacers. */
+.overlay .prompt {
+    color: var(--ui-accent);
+    font-weight: bold;
+    letter-spacing: 0.2em;
+    font-size: 18px;
+}
+.overlay .help {
+    color: var(--ui-text);
+}
+.overlay .dim,
+.overlay .notice-text {
+    color: var(--ui-dim);
+    font-size: 13px;
+}
+.overlay .notice-text {
+    color: #ffd060;
+}
+.overlay .spacing {
+    height: 0.8em;
+}
+.initials {
+    display: flex;
+    gap: 0.6em;
+    justify-content: center;
+}
+.initial {
+    display: inline-block;
+    width: 1.4em;
+    padding: 0.1em 0;
+    border: 1px solid var(--ui-border);
+    font-weight: bold;
+    font-size: 22px;
+    color: white;
+}
+
+/* The settings gear (always visible) and the panel, above everything else. */
+.gear {
+    position: fixed;
+    top: 0.5em;
+    right: 1.4em;
+    z-index: 3;
+    width: 2.2em;
+    height: 2.2em;
+    font-size: 16px;
+    color: var(--ui-accent);
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    cursor: pointer;
+}
+.gear.open {
+    color: var(--ui-text);
+    border-color: var(--ui-accent);
+}
+
+.panel {
+    position: fixed;
+    top: 3em;
+    right: 1.4em;
+    z-index: 3;
+    width: 19em;
+    padding: 0.9em;
+    font-family: monospace;
+    color: var(--ui-text);
+    font-size: 14px;
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-border);
+    border-radius: 6px;
+    box-shadow: 0 0 14px rgba(0, 255, 255, 0.25);
+}
+.panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--ui-accent);
+    letter-spacing: 0.15em;
+    margin-bottom: 0.8em;
+}
+.panel .close {
+    background: none;
+    border: none;
+    color: var(--ui-dim);
+    font-family: monospace;
+    font-size: 15px;
+    cursor: pointer;
+}
+.panel .close:hover {
+    color: var(--ui-text);
+}
+.panel .group {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    margin-bottom: 0.7em;
+    color: var(--ui-dim);
+}
+.panel .toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    cursor: pointer;
+    user-select: none;
+}
+.panel-foot {
+    display: flex;
+    gap: 0.5em;
+    justify-content: space-between;
+    margin-top: 1em;
+}
+.panel .choice {
+    flex: 1;
+    padding: 0.35em 0.6em;
+    color: var(--ui-dim);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--ui-border);
+    border-radius: 3px;
+    font-family: monospace;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+}
+.panel .choice:hover {
+    color: var(--ui-text);
+}
+.panel .choice.active {
+    color: var(--ui-accent);
+    border-color: var(--ui-accent);
+    background: rgba(0, 255, 255, 0.08);
+}
+
+/* Notices float above the overlays; the panel sits above them. */
 .notice {
     z-index: 2;
 }

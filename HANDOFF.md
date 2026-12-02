@@ -4,15 +4,13 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 **PLAN.md**: checkboxes plus the per-task Progress Log at the bottom.
 
 ## Status
-- **43 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
-  Phase 9 (physics thread) is complete: 9.1 (gui, Claude) + 9.2 (the TUI runs the same
-  model, GLM) + 9.3 (gui file tests, GLM). Phase 10: **10.1 done** (Dioxus SVG view),
-  **10.2 done** (`assets/style.css`: neon `#glow` filter + scanlines + vignette; `view.rs`
-  grew the `<defs>`, `main.rs` the `Stylesheet`/`.screen` — needs a manual GUI look);
-  **10.3 done** (keyboard: `keys.rs` + focusable root in `main.rs`; the GUI is playable).
-  Phase 11 (hand-in) remains.
-- Verified at handoff time: build, test (**196 core + 6 gameplay + 6 settings + 36 TUI + 10 doc tests = 254 passing**), clippy `-D warnings`, `cargo fmt`, and
-  `cargo doc --no-deps` (now warning-free, enforced by `#![warn(missing_docs)]` in core).
+- **45 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
+  Phase 9 (physics thread) is complete. **Phase 10 is complete**: 10.1 (Dioxus SVG view),
+  10.2 (neon CRT style), 10.3 (keyboard), 10.4 (HTML HUD + scene screens + settings panel),
+  10.5 (rodio sound) are all done. **Only Phase 11 (hand-in) remains:** 11.1 README update,
+  11.2 final A2 review.
+- Verified at handoff time: build, test (**296 passing: 196 core + 6 gameplay + 6 settings + 37 GUI + 2 GUI-file + 39 TUI + 10 doc tests**), clippy `-D warnings`, `cargo fmt`,
+  and `cargo doc --no-deps` (warning-free, enforced by `#![warn(missing_docs)]` in core).
 - Full game loop exists: title (attract) → play through waves → game over → initials →
   high-score table (real, persisted in `scores.txt`) → attract cycle. A broken
   `vectroids.cfg` / `scores.txt` shows a notice on the title screen, never a crash.
@@ -31,18 +29,20 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 | Task | Agent | What |
 |---|---|---|
 | 1.2–1.6, 2.1 | Kimi | Maths, phantom units, RNG, TUI loop |
-| 2.2, 2.3, 3.1, 3.4, 3.6, 4.2, 4.4–4.6, 5.2, 5.3, 5.5, 5.6, 6.2, 7.1–7.3, 8.2 | GLM | Draw list, shapes, asteroids, gameplay tests, dust/sparks/flame flicker, shake + `shake_offset`, starfield, per-size theme, `hud.rs`, `screens.rs`, `config.rs`, `tests/settings.rs`, saucer explosion + red saucer bullets, README, rustdoc completeness |
+| 2.2, 2.3, 3.1, 3.4, 3.6, 4.2, 4.4–4.6, 5.2, 5.3, 5.5, 5.6, 6.2, 7.1–7.3, 8.2, 8.4, 9.2, 9.3 | GLM | Draw list, shapes, asteroids, gameplay tests, dust/sparks/flame flicker, shake + `shake_offset`, starfield, per-size theme, `hud.rs`, `screens.rs`, `config.rs`, `tests/settings.rs`, saucer explosion + red saucer bullets, README, rustdoc completeness, macro-table tests, the TUI on the thread model |
 | 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3, 9.1, 10.1, 10.3 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs` + core `hud.rs`, the GUI physics thread, the Dioxus SVG view (`view.rs`, `main.rs`), GUI keyboard (`keys.rs`) |
+| 10.2, 10.4, 10.5 | GLM 5.3 (opencode) | Neon CRT `style.css` + `<defs>` glow filter, HTML HUD/scene screens/settings panel (`overlay.rs`), live settings cmds, `rodio` sound (`sound.rs` + synthesized WAVs, `SoundCue` diffing), A2 README rewrite |
 
 ## Next tasks
-- **GLM ([Light]):** 10.4 HTML HUD overlays + settings panel (PLAN.md has notes from 10.3:
-  FPS toggle, stop key events bubbling out of form inputs). Optional 10.5 sound, then 11.1 README.
-- **Claude / Kimi ([Hard]):** 11.2 final A2 review.
-- Human: run the GUI (play it: arrows/WASD, Space, Shift/H, P, Enter, Esc/Q quits; alt-tab while thrusting must not leave the ship thrusting; neon glow, scanlines and
-  vignette visible since 10.2 — if the glow costs frames, see the 10.2 note in PLAN.md;
-  closing the window exits cleanly) and the TUI (now on its own physics thread since 9.2);
-  record the README GIF.
-
+- **Claude / Kimi ([Hard]):** 11.2 final A2 review (no deadlocks, no lock held during
+  `step`, GUI never blocks on physics, clean shutdown) — the only task left, plus:
+- Human: run the GUI (`cargo run -p vectroids-gui --release`) and play **with keyboard OR the
+  settings panel** (gear ⚙ top-right: difficulty/glow/starfield SAVEs `vectroids.cfg`; NEW
+  GAME starts wave 1; after closing the panel, click the playfield once to get keyboard focus
+  back); check: attract screen + ENTER starts; neon glow/scanlines/vignette (glow is
+  switchable in the panel); HUD lives/wave; F shows FPS; sounds — laser, rock break, ship
+  crash, saucer warble, heartbeat speeding up as rocks drop, engine rumble while thrusting;
+  P pause; Esc/Q quits. Then the TUI checklist below; record the README GIF.
 ## Design decisions to know
 - `game/` is split: `mod.rs` (`GameState`, `Scene`, `step`, `SYSTEMS`), `world.rs`
   (movement, collisions), `flow.rs` (scenes, waves, lives, respawn, name entry),
@@ -95,8 +95,13 @@ Quick "where are we" for the next session (any agent). The source of truth is st
   `settings.rs` file-level config/score tests with temp files named by process id).
 
 ## Known issues (small, not fixed)
-- Rock speed / starfield / theme config knobs are inert (see above), waiting for A2.
+- `starfield` and `theme` config knobs: `starfield` is now live in the GUI (panel + TUI loads
+  it: `start_physics` clears `game.stars`); `theme` is still inert (only Neon exists); rock
+  speed per difficulty was never a distinct knob.
 - `README.md` GIF is a placeholder.
+- Bundled (`dx`) sound: the WAVs are looked up next to the exe or in the crate's `assets/`
+  dir; a mangani-hashed asset folder may rename them — sound silently degrades. Dev
+  `cargo run` is the supported path.
 
 ## Warning
 Agents ran **in parallel several times and overwrote each other's files** before git existed
@@ -116,3 +121,30 @@ the Progress Log first). Still prefer one agent at a time.
   `stdDeviation`) are written as string-literal attribute names (`"in": "blur"`) and are
   emitted verbatim — no `dangerous_inner_html` needed.
 - Needs a manual GUI run: attract mode + glow + scanlines + vignette look right.
+
+## 10.4 + 10.5 (done 2026-12-02, by GLM 5.3 via opencode)
+- `vectroids-gui/src/overlay.rs` (10.4): `Hud` (lives `▲×N` capped at 8 icons, WAVE, FPS
+  readout; F toggles it on the GUI side per the 10.3 note), `Screens` (title/table/pause/
+  game-over/initials boxes copied from the TUI's `screens.rs`), `GearButton` + `SettingsPanel`
+  (difficulty, glow, starfield; SAVE → main.rs writes `vectroids.cfg` via
+  `overlay::config_text` — tested against core's parser — and sends `Cmd::Difficulty`/
+  `Cmd::Starfield`; NEW GAME → `Cmd::NewGame`).
+- Panel/gear are **siblings of the focused root** in main.rs: their key events can't bubble
+  into the game handlers, so no `stop_propagation` is needed (supersedes the 10.3 note). The
+  overlay boxes are centred HTML over the playfield (`.overlay`, z-index 2).
+- Glow: `view::Glow` (Off/Low/High) is a `Playfield` prop; `style.css` no longer applies
+  `filter: url(#glow)` — the `<g>` attribute carries it (`none` when Off). Glow is
+  **session-only**: it is not a key in core's strict `vectroids.cfg` format.
+- `vectroids-gui/src/sound.rs` (10.5): `Audio::probe()` is best-effort (no device / missing
+  WAV ⇒ silent, no panic). rodio **0.23** API: `DeviceSinkBuilder::open_default_sink()` →
+  `MixerDeviceSink` (hold it), one-shots `Mixer::add(source.amplify(v))`, the thrust loop is
+  `Player::connect_new(&Mixer)` + `repeat_infinite` + `set_volume(0|0.35)`.
+- Samples: `assets/sound/{fire,break,crash,saucer,beat-1,beat-2,thrust}.wav` (synthesized,
+  committed; generator script lives outside the repo). The worker diffs per-step counts into
+  `SoundCue` in `physics_thread.rs` (core consumes its `GameEvent`s inside `step`, so events
+  are not observable — diffing bullets↑/rocks↓/lives↓/saucer+score is the gui-only way); the
+  heartbeat is GUI-side at `heartbeat_period(rocks, wave)`, alternating two tones, only while
+  `Playing`/`LifeLost`.
+- `Snapshot` gained `difficulty/sound/thrusting/rocks`; worker keeps the starfield/difficulty
+  settings across `NewGame`. 13 new tests (all pure or via the public `PhysicsThread` API).
+- Needs a manual GUI run: see "Next tasks" above.

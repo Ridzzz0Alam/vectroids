@@ -1,0 +1,342 @@
+//! HTML overlays (10.4): the in-game HUD, the scene screens and the settings panel.
+//!
+//! The score and high score are drawn in the vector font by core's `hud_draw_list`; the HTML
+//! layer adds what the TUI's `hud.rs` / `screens.rs` add there: lives, wave and FPS, the scene
+//! boxes, and a mouse-driven settings panel. Panel text matches the TUI's screens for parity.
+
+use dioxus::prelude::*;
+use vectroids_core::{Difficulty, HighScores, Scene, score::NAME_LEN};
+
+use crate::physics_thread::Snapshot;
+use crate::view::Glow;
+
+/// Seconds between "PRESS ENTER" flashes, and how long each stays visible (as in the TUI).
+const BLINK_PERIOD: f32 = 1.2;
+const BLINK_ON: f32 = 0.8;
+/// At most this many life icons are drawn; a real count follows beyond that (as in the TUI).
+const MAX_LIFE_ICONS: usize = 8;
+
+/// Whether the flashing "PRESS ENTER" line is visible right now (same cycle as the TUI).
+#[must_use]
+pub fn press_enter_visible(scene_time: f32) -> bool {
+    (scene_time % BLINK_PERIOD) < BLINK_ON
+}
+
+/// The lives readout: up to `MAX_LIFE_ICONS` icons, always followed by the real count.
+#[must_use]
+pub fn lives_line(lives: u32) -> String {
+    format!(
+        "{} ×{lives}",
+        "▲".repeat(lives.min(MAX_LIFE_ICONS as u32) as usize)
+    )
+}
+
+/// The high-score table as ranked rows (best first), or the empty-table hint.
+#[must_use]
+pub fn high_score_rows(scores: &HighScores) -> Vec<String> {
+    if scores.entries().is_empty() {
+        return vec!["no scores yet".to_string()];
+    }
+    scores
+        .entries()
+        .iter()
+        .enumerate()
+        .map(|(rank, entry)| format!("{:>2}. {:<3}  {:0>6}", rank + 1, entry.name, entry.score))
+        .collect()
+}
+
+/// The initials-entry letters: locked letters, the current letter (blanked while the cursor
+/// blinks off) and underscores for the rest (as in the TUI).
+#[must_use]
+pub fn name_entry_letters(name: &str, cursor_visible: bool) -> Vec<char> {
+    let mut letters: Vec<char> = name.chars().collect();
+    if !cursor_visible && let Some(last) = letters.last_mut() {
+        *last = ' ';
+    }
+    letters.resize(NAME_LEN.max(letters.len()), '_');
+    letters
+}
+
+/// The `vectroids.cfg` text for these settings (glow is a look choice, not a config knob).
+#[must_use]
+pub fn config_text(difficulty: Difficulty, starfield: bool) -> String {
+    let code = match difficulty {
+        Difficulty::Easy => 1,
+        Difficulty::Normal => 2,
+        Difficulty::Hard => 3,
+    };
+    format!(
+        "# Vectroids settings\n\ndifficulty = {code}\nstarfield = {starfield}\ncolor_theme = neon\n"
+    )
+}
+
+/// Whether the HUD belongs on this scene (up while a game is on, as in the TUI).
+#[must_use]
+pub fn hud_visible(scene: &Scene) -> bool {
+    matches!(
+        scene,
+        Scene::Playing | Scene::Paused | Scene::LifeLost { .. } | Scene::GameOver { .. }
+    )
+}
+
+/// The top-right HUD: lives, wave and (toggled with F) a frames-per-second readout.
+#[component]
+pub fn Hud(snapshot: ReadSignal<Snapshot>, fps: ReadSignal<u32>, show_fps: bool) -> Element {
+    let snapshot = snapshot.read();
+    if !hud_visible(&snapshot.scene) {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "hud",
+            span { class: "lives", "{lives_line(snapshot.lives)}" }
+            span { class: "wave", "WAVE {snapshot.wave}" }
+            if show_fps {
+                span { class: "fps", "{fps()} FPS" }
+            }
+        }
+    }
+}
+
+/// The centred overlay boxes for the current scene (title, pause, game over, table).
+///
+/// The vector-font "VECTROIDS" title and the score already come from `hud_draw_list`; these
+/// boxes add the prompt, controls help, table and entries, like the TUI's `screens.rs`.
+#[component]
+pub fn Screens(snapshot: ReadSignal<Snapshot>, notice: Option<String>) -> Element {
+    let snapshot = snapshot.read();
+    let flash = press_enter_visible(snapshot.scene_time);
+    rsx! {
+        div { class: "overlay",
+            match &snapshot.scene {
+                Scene::Title => rsx! {
+                    div { class: "box",
+                        if flash { div { class: "prompt", "ENTER" } }
+                        div { class: "spacing" }
+                        for line in TITLE_HELP { div { class: "help", {line} } }
+                        div { class: "spacing" }
+                        div { class: "dim", "rocks drift by in attract mode" }
+                        div { class: "spacing" }
+                        div { class: "dim", "the gear button opens the settings" }
+                        if let Some(text) = notice {
+                            div { class: "notice-text", {text} }
+                        }
+                    }
+                },
+                Scene::HighScores => rsx! {
+                    div { class: "box",
+                        div { class: "prompt", "HIGH SCORES" }
+                        div { class: "spacing" }
+                        for row in high_score_rows(&snapshot.high_scores) { div { class: "help", {row} } }
+                        div { class: "spacing" }
+                        if flash { div { class: "prompt", "ENTER" } }
+                        if let Some(text) = notice {
+                            div { class: "notice-text", {text} }
+                        }
+                    }
+                },
+                Scene::Paused => rsx! {
+                    div { class: "box",
+                        div { class: "prompt", "PAUSED" }
+                        div { class: "spacing" }
+                        div { class: "help", "P : RESUME" }
+                    }
+                },
+                Scene::GameOver { enter_name: Some(name) } => rsx! {
+                    div { class: "box",
+                        div { class: "prompt", "NEW HIGH SCORE" }
+                        div { class: "spacing" }
+                        div { class: "help", "SCORE {snapshot.score}" }
+                        div { class: "spacing" }
+                        div { class: "initials",
+                            for letter in name_entry_letters(name, flash) {
+                                span { class: "initial", {letter.to_string()} }
+                            }
+                        }
+                        div { class: "spacing" }
+                        div { class: "help", "◀ / ▶ : letter     SPACE / ENTER : next" }
+                    }
+                },
+                Scene::GameOver { enter_name: None } => rsx! {
+                    div { class: "box",
+                        div { class: "prompt", "GAME OVER" }
+                        div { class: "spacing" }
+                        div { class: "help", "FINAL SCORE {snapshot.score}" }
+                        div { class: "spacing" }
+                        if flash { div { class: "prompt", "ENTER" } }
+                    }
+                },
+                Scene::Playing | Scene::LifeLost { .. } => rsx! {},
+            }
+        }
+    }
+}
+
+/// The title screen's control help (same controls as the TUI, plus the settings gear).
+pub const TITLE_HELP: [&str; 3] = [
+    "◀ / ▶  or  A / D : rotate      ▲ / W : thrust",
+    "SPACE : fire        SHIFT / H : hyperspace",
+    "P : pause     F : FPS     Q / ESC : quit",
+];
+
+/// The little always-visible settings button (⚙, top right).
+#[component]
+pub fn GearButton(open: bool, on_toggle: Callback) -> Element {
+    rsx! {
+        button {
+            class: if open { "gear open" } else { "gear" },
+            title: "Settings",
+            onclick: move |_| on_toggle.call(()),
+            "⚙"
+        }
+    }
+}
+
+/// What the panel sends when `SAVE` is clicked: the difficulty, the glow and the starfield.
+pub type PanelChoice = (Difficulty, Glow, bool);
+
+/// The settings panel: difficulty, glow strength and the starfield, saved to `vectroids.cfg`.
+///
+/// Rendered as a sibling of the playfield (not inside the focused root), so keys typed while
+/// it is open cannot reach the game's handlers.
+#[component]
+pub fn SettingsPanel(
+    difficulty: Difficulty,
+    glow: Glow,
+    starfield: bool,
+    on_apply: Callback<PanelChoice>,
+    on_new_game: Callback,
+    on_close: Callback,
+) -> Element {
+    let mut picked_difficulty = use_signal(|| difficulty);
+    let mut picked_glow = use_signal(|| glow);
+    let mut picked_starfield = use_signal(|| starfield);
+
+    let save = move |_| {
+        let choice = (
+            *picked_difficulty.peek(),
+            *picked_glow.peek(),
+            *picked_starfield.peek(),
+        );
+        // Writing `vectroids.cfg` stays on the caller's side (it also shows any error).
+        on_apply.call(choice);
+    };
+
+    rsx! {
+        div { class: "panel",
+            div { class: "panel-head",
+                span { "SETTINGS" }
+                button { class: "close", title: "Close", onclick: move |_| on_close.call(()), "✕" }
+            }
+            div { class: "group", "DIFFICULTY"
+                for difficulty in [(Difficulty::Easy, "EASY"), (Difficulty::Normal, "NORMAL"), (Difficulty::Hard, "HARD")] {
+                    button {
+                        class: if picked_difficulty() == difficulty.0 { "choice active" } else { "choice" },
+                        onclick: move |_| picked_difficulty.set(difficulty.0),
+                        {difficulty.1}
+                    }
+                }
+            }
+            div { class: "group", "GLOW"
+                for glow_choice in [Glow::Off, Glow::Low, Glow::High] {
+                    button {
+                        class: if picked_glow() == glow_choice { "choice active" } else { "choice" },
+                        onclick: move |_| picked_glow.set(glow_choice),
+                        {match glow_choice {
+                            Glow::Off => "OFF",
+                            Glow::Low => "LOW",
+                            Glow::High => "HIGH",
+                        }}
+                    }
+                }
+            }
+            div { class: "group", "STARFIELD"
+                label { class: "toggle",
+                    input {
+                        r#type: "checkbox",
+                        checked: "{picked_starfield()}",
+                        onchange: move |event| picked_starfield.set(event.checked()),
+                    }
+                    "drawing the drifting stars"
+                }
+            }
+            div { class: "panel-foot",
+                button { class: "choice", onclick: save, "SAVE" }
+                button { class: "choice", onclick: move |_| on_new_game.call(()), "NEW GAME" }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vectroids_core::config::Config;
+
+    #[test]
+    fn the_prompt_blinks_on_the_same_schedule_as_the_tui() {
+        assert!(press_enter_visible(0.0));
+        assert!(press_enter_visible(BLINK_ON - 0.01));
+        assert!(!press_enter_visible(BLINK_ON + 0.01));
+        assert!(press_enter_visible(BLINK_PERIOD + 0.01));
+    }
+
+    #[test]
+    fn lives_collapse_to_a_capped_icon_count() {
+        assert_eq!(lives_line(3), "▲▲▲ ×3");
+        assert_eq!(lives_line(20), "▲▲▲▲▲▲▲▲ ×20");
+    }
+
+    #[test]
+    fn the_table_lists_ranked_zero_padded_rows() {
+        let mut scores = HighScores::new();
+        assert!(scores.insert("ANN", 300).is_ok());
+        assert!(scores.insert("BOB", 50).is_ok());
+        assert_eq!(
+            high_score_rows(&scores),
+            vec![" 1. ANN  000300", " 2. BOB  000050"]
+        );
+        assert_eq!(high_score_rows(&HighScores::new()), vec!["no scores yet"]);
+    }
+
+    #[test]
+    fn name_entry_shows_locked_letters_the_cursor_and_blanks() {
+        let shown: String = name_entry_letters("ZC", true).into_iter().collect();
+        assert_eq!(shown, "ZC_");
+        let blinking_off: String = name_entry_letters("ZC", false).into_iter().collect();
+        assert_eq!(blinking_off, "Z _");
+        assert_eq!(
+            name_entry_letters("ABC", true).len(),
+            NAME_LEN.max("ABC".len())
+        );
+    }
+
+    #[test]
+    fn the_config_text_round_trips_through_the_core_parser() {
+        let cases = [
+            (Difficulty::Normal, true),
+            (Difficulty::Hard, false),
+            (Difficulty::Easy, false),
+        ];
+        for (difficulty, starfield) in cases {
+            let text = config_text(difficulty, starfield);
+            assert_eq!(
+                Config::try_from(text.as_str()).expect("the panel writes a valid file"),
+                Config {
+                    difficulty,
+                    starfield,
+                    ..Config::default()
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn the_hud_hides_outside_a_game_and_shows_during_one() {
+        assert!(!hud_visible(&Scene::Title));
+        assert!(!hud_visible(&Scene::HighScores));
+        assert!(hud_visible(&Scene::Playing));
+        assert!(hud_visible(&Scene::Paused));
+        assert!(hud_visible(&Scene::LifeLost { timer: 1.0 }));
+        assert!(hud_visible(&Scene::GameOver { enter_name: None }));
+    }
+}

@@ -1,20 +1,26 @@
-//! Vectroids desktop: a Dioxus window drawing the physics thread's snapshots as SVG (Phase 10).
+//! Vectroids desktop: a Dioxus window with the physics thread's snapshots (Phase 10).
+//!
+//! The playfield is the SVG in [`view`](vectroids_gui::view); on top of it, this file wires the
+//! HTML layer (10.4: HUD boxes in `overlay`, the settings panel) and the audio (10.5: `sound`).
+//! The game itself runs on the physics thread; the render loop only polls snapshots.
 
 use std::{
     rc::Rc,
     sync::atomic::Ordering,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use dioxus::{
     desktop::{Config, LogicalSize, WindowBuilder},
     prelude::*,
 };
-use vectroids_core::{Action, GameState, HighScores, config};
+use vectroids_core::{Action, GameState, HighScores, Scene, config};
 use vectroids_gui::{
     keys::{HeldKeys, Key},
+    overlay::{GearButton, Hud, PanelChoice, Screens, SettingsPanel, config_text},
     physics_thread::{Cmd, PhysicsThread},
-    view::Playfield,
+    sound,
+    view::{Glow, Playfield},
 };
 
 /// How often the render loop looks for a new snapshot (~60 Hz).
@@ -36,12 +42,16 @@ fn main() {
         .launch(App);
 }
 
-/// Starts the physics thread on the title screen with the saved scores and configured difficulty.
-/// Returns the thread plus any message worth showing (unreadable config or score file).
-fn start_physics() -> Result<(Physics, Option<String>), String> {
+/// Starts the physics thread on the title screen with the saved scores and configured settings.
+/// Returns the thread, any message worth showing (unreadable config or score file) and the
+/// settings the settings panel starts from.
+fn start_physics() -> Result<(Physics, Option<String>, config::Config), String> {
     let mut game = GameState::title(clock_seed());
     let (settings, config_error) = config::load(config::CONFIG_FILE);
     game.difficulty = settings.difficulty;
+    if !settings.starfield {
+        game.stars.clear();
+    }
     let mut notices = Vec::new();
     if let Some(err) = config_error {
         notices.push(format!("config: {err}"));
@@ -52,7 +62,7 @@ fn start_physics() -> Result<(Physics, Option<String>), String> {
     }
     let notice = (!notices.is_empty()).then(|| notices.join("  "));
     PhysicsThread::spawn(game)
-        .map(|physics| (Physics(Rc::new(physics)), notice))
+        .map(|physics| (Physics(Rc::new(physics)), notice, settings))
         .map_err(|err| format!("could not start the physics thread: {err}"))
 }
 
@@ -79,7 +89,7 @@ fn App() -> Element {
     rsx! {
         document::Stylesheet { href: asset!("/assets/style.css") }
         {match started {
-            Ok((physics, notice)) => rsx! { Game { physics, notice } },
+            Ok((physics, notice, settings)) => rsx! { Game { physics, notice, settings } },
             Err(message) => rsx! {
                 div {
                     style: "color: #ff6060; font-family: monospace; padding: 2em; z-index: 2;",
@@ -90,17 +100,30 @@ fn App() -> Element {
     }
 }
 
-/// The running game: polls the physics thread at ~60 Hz and redraws when a new snapshot arrives.
+/// The running game: polls the physics thread at ~60 Hz, applies audio cues and redraws when a
+/// new snapshot arrives.
 #[component]
-fn Game(physics: Physics, notice: Option<String>) -> Element {
+fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> Element {
     let initial = physics.0.snapshot().clone();
     let mut frame = use_signal(|| initial);
     let mut notice = use_signal(|| notice);
+    let mut show_fps = use_signal(|| false);
+    let fps = use_signal(|| 0u32);
+    let mut panel_open = use_signal(|| false);
+    let mut glow = use_signal(|| Glow::High);
+    let live_settings = use_signal(|| settings);
+    let audio = use_hook(|| Rc::new(sound::Audio::probe()));
 
     let poller = physics.0.clone();
+    let sound_sink = audio.clone();
+    let mut fps_writer = fps;
     use_future(move || {
         let physics = poller.clone();
+        let audio = sound_sink.clone();
         async move {
+            let mut last_beat = Instant::now();
+            let mut fps_frames = 0u32;
+            let mut fps_window = Instant::now();
             loop {
                 tokio::time::sleep(FRAME).await;
                 if let Some(scores) = physics.take_scores_to_save()
@@ -114,7 +137,29 @@ fn Game(physics: Physics, notice: Option<String>) -> Element {
                     (snapshot.tick != frame.peek().tick).then(|| snapshot.clone())
                 };
                 if let Some(latest) = latest {
+                    // Sound first: the cues belong to this frame, and the engine follows it.
+                    audio.apply_cues(latest.sound);
+                    audio.set_thrust(latest.thrusting);
+                    if matches!(latest.scene, Scene::Playing | Scene::LifeLost { .. }) {
+                        let period = Duration::from_secs_f32(sound::heartbeat_period(
+                            latest.rocks,
+                            latest.wave,
+                        ));
+                        while last_beat.elapsed() >= period {
+                            audio.beat();
+                            last_beat += period;
+                        }
+                    } else {
+                        last_beat = Instant::now();
+                    }
                     frame.set(latest);
+                    fps_frames += 1;
+                    let measured = fps_window.elapsed().as_secs_f32();
+                    if measured >= 1.0 {
+                        fps_writer.set((fps_frames as f32 / measured) as u32);
+                        fps_frames = 0;
+                        fps_window = Instant::now();
+                    }
                 }
             }
         }
@@ -130,6 +175,44 @@ fn Game(physics: Physics, notice: Option<String>) -> Element {
     let on_up = physics.0.clone();
     let on_blur = physics.0.clone();
 
+    // Settings panel wiring: the panel is read-only about side effects; saving the
+    // `vectroids.cfg` file and sending the live commands happens here.
+    let apply_physics = physics.0.clone();
+    let mut apply_open = panel_open;
+    let mut apply_notice = notice;
+    let mut apply_settings = live_settings;
+    let on_apply = move |choice: PanelChoice| {
+        let (difficulty, glow_choice, starfield) = choice;
+        glow.set(glow_choice);
+        match std::fs::write(config::CONFIG_FILE, config_text(difficulty, starfield)) {
+            Err(err) => {
+                apply_notice.set(Some(format!(
+                    "could not save {}: {err}",
+                    config::CONFIG_FILE
+                )));
+            }
+            Ok(()) => {
+                // The glow strength is a look choice, not a `vectroids.cfg` key, so core's
+                // file format would reject it; it stays a session setting.
+                let _ = apply_physics.send(Cmd::Difficulty(difficulty));
+                let _ = apply_physics.send(Cmd::Starfield(starfield));
+                apply_settings.set(config::Config {
+                    difficulty,
+                    starfield,
+                    ..config::Config::default()
+                });
+            }
+        }
+        apply_open.set(false);
+    };
+    let on_new_game = physics.0.clone();
+    let new_game_sender = move |_| {
+        let _ = on_new_game.send(Cmd::NewGame);
+    };
+    let on_toggle = move |_| panel_open.toggle();
+    let on_close = move |_| panel_open.set(false);
+
+    // New game starts wave 1 with the current difficulty (the panel's only other action).
     rsx! {
         div {
             class: "screen",
@@ -146,6 +229,8 @@ fn Game(physics: Physics, notice: Option<String>) -> Element {
                     event.prevent_default(); // no page scrolling on Space / arrows
                 }
                 match held.write().press(code) {
+                    // F is view-only: the GUI shows its own FPS readout now.
+                    Some(Action::ToggleFps) => show_fps.toggle(),
                     Some(Action::Quit) => dioxus::desktop::window().close(),
                     Some(action) => {
                         on_down.send(Cmd::Input(action, true));
@@ -164,13 +249,26 @@ fn Game(physics: Physics, notice: Option<String>) -> Element {
                     on_blur.send(Cmd::Input(action, false));
                 }
             },
-            Playfield { snapshot: frame }
-            if let Some(text) = notice() {
-                div {
-                    class: "notice",
-                    style: "position: absolute; left: 1em; bottom: 1em; color: #ffd060; font-family: monospace;",
-                    "{text}"
-                }
+            Playfield { snapshot: frame, glow: glow() }
+        }
+        Screens { snapshot: frame, notice: notice() }
+        GearButton { open: panel_open(), on_toggle }
+        if panel_open() {
+            SettingsPanel {
+                difficulty: live_settings().difficulty,
+                glow: glow(),
+                starfield: live_settings().starfield,
+                on_apply,
+                on_new_game: new_game_sender,
+                on_close,
+            }
+        }
+        Hud { snapshot: frame, fps: fps, show_fps: show_fps() }
+        if let Some(text) = notice() {
+            div {
+                class: "notice",
+                style: "position: absolute; left: 1em; bottom: 1em; color: #ffd060; font-family: monospace;",
+                "{text}"
             }
         }
     }

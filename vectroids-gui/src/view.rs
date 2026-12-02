@@ -14,8 +14,34 @@ use crate::physics_thread::Snapshot;
 const STROKE_WIDTH: f32 = 0.45;
 /// Radius of a point (stars, particles, bullets) in world units.
 const DOT_RADIUS: f32 = 0.4;
-/// Gaussian blur of the neon-glow filter (see `assets/style.css`), in world units.
-const GLOW_BLUR: f32 = 0.9;
+/// Gaussian blur of the neon-glow filter at each setting (see `assets/style.css`), in world units.
+const GLOW_BLUR_LOW: f32 = 0.4;
+const GLOW_BLUR_HIGH: f32 = 0.9;
+
+/// Neon-glow strength, chosen in the settings panel (10.4). When the glow is off, the
+/// `<g>` gets `filter: none` instead of `url(#glow)`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Glow {
+    /// Strokes stay crisp; the filter is not applied.
+    Off,
+    /// A subtle halo around every line.
+    Low,
+    /// The full 10.2 neon look.
+    #[default]
+    High,
+}
+
+impl Glow {
+    /// The filter's `stdDeviation` in world units, or `None` when the glow is off.
+    #[must_use]
+    pub fn blur(self) -> Option<f32> {
+        match self {
+            Self::Off => None,
+            Self::Low => Some(GLOW_BLUR_LOW),
+            Self::High => Some(GLOW_BLUR_HIGH),
+        }
+    }
+}
 
 /// One SVG element to draw, already in Screen (SVG user) units.
 #[derive(Clone, Debug, PartialEq)]
@@ -146,11 +172,12 @@ fn shape_node(shape: &Shape) -> Element {
 
 /// The full-window playfield for one snapshot.
 #[component]
-pub fn Playfield(snapshot: ReadSignal<Snapshot>) -> Element {
+pub fn Playfield(snapshot: ReadSignal<Snapshot>, glow: Glow) -> Element {
     let shapes = {
         let snapshot = snapshot.read();
         shapes(&snapshot.cmds, &viewport(snapshot.shake))
     };
+    let blur = glow.blur().unwrap_or(0.0);
     rsx! {
         svg {
             class: "playfield",
@@ -168,7 +195,7 @@ pub fn Playfield(snapshot: ReadSignal<Snapshot>) -> Element {
                     // The blur halo of every stroke, merged back with the crisp original
                     // (neon). These SVG attributes have no rsx mapping, so their names are
                     // string literals: they are emitted unchanged.
-                    feGaussianBlur { "in": "SourceGraphic", "stdDeviation": "{GLOW_BLUR}", "result": "blur" }
+                    feGaussianBlur { "in": "SourceGraphic", "stdDeviation": format!("{blur:.2}"), "result": "blur" }
                     feMerge {
                         feMergeNode { "in": "blur" }
                         feMergeNode { "in": "SourceGraphic" }
@@ -177,9 +204,11 @@ pub fn Playfield(snapshot: ReadSignal<Snapshot>) -> Element {
             }
             rect { width: "{WORLD_W}", height: "{WORLD_H}", fill: "black" }
             g {
-                // Screen is y-up like the world; SVG is y-down.
+                // Screen is y-up like the world; SVG is y-down. With the glow off the
+                // attribute goes to `none`, so style.css never has to know the level.
                 transform: "translate(0 {WORLD_H}) scale(1 -1)",
                 fill: "none",
+                filter: glow.blur().map_or("none", |_| "url(#glow)"),
                 stroke_width: "{STROKE_WIDTH}",
                 stroke_linecap: "round",
                 stroke_linejoin: "round",
@@ -293,5 +322,13 @@ mod tests {
         assert_eq!(hex(Rgb::new(255, 8, 160)), "#ff08a0");
         let pts = [Vec2::new(1.0, 2.5), Vec2::new(3.333, 4.0)];
         assert_eq!(points_attr(&pts), "1.00,2.50 3.33,4.00");
+    }
+
+    #[test]
+    fn glow_levels_map_to_blur_amounts() {
+        assert_eq!(Glow::Off.blur(), None);
+        assert_eq!(Glow::Low.blur(), Some(GLOW_BLUR_LOW));
+        assert_eq!(Glow::High.blur(), Some(GLOW_BLUR_HIGH));
+        assert_eq!(Glow::default(), Glow::High);
     }
 }

@@ -20,9 +20,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vectroids_core::starfield::new_field;
 use vectroids_core::{
-    Action, DT, DrawCmd, GameState, HighScores, InputState, Scene, Screen, Vec2, draw_list,
-    hud_draw_list, shake_offset,
+    Action, DT, Difficulty, DrawCmd, GameState, HighScores, InputState, Scene, Screen, Vec2,
+    draw_list, hud_draw_list, shake_offset,
 };
 
 /// One physics step as a `Duration` (1/120 s).
@@ -43,6 +44,43 @@ pub enum Cmd {
     Quit,
     /// Throw the current game away and start a fresh one (high scores and difficulty are kept).
     NewGame,
+    /// Apply a settings-panel difficulty to the running game (and to every later one).
+    Difficulty(Difficulty),
+    /// Show or hide the parallax starfield (applies immediately and after `NewGame`).
+    Starfield(bool),
+}
+
+/// Which sounds one physics step asked for, read off the world's public state.
+///
+/// Core consumes its real `GameEvent`s inside `step`, so the worker diffs the counts it sees
+/// before and after the step (bullets go up when the gun fires, rocks go down when one breaks,
+/// and so on). A batch of several steps ORs its cues together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SoundCue {
+    /// The gun fired (a player bullet appeared).
+    pub fired: bool,
+    /// An asteroid broke (or blew apart in the saucer's path).
+    pub rock_broke: bool,
+    /// The player lost a ship.
+    pub ship_crashed: bool,
+    /// A saucer was destroyed (not merely left the screen).
+    pub saucer_destroyed: bool,
+}
+
+impl SoundCue {
+    /// Merges another step's cues into this one (a batch of steps keeps everything).
+    pub fn merge(&mut self, other: Self) {
+        self.fired |= other.fired;
+        self.rock_broke |= other.rock_broke;
+        self.ship_crashed |= other.ship_crashed;
+        self.saucer_destroyed |= other.saucer_destroyed;
+    }
+
+    /// True when nothing happened this frame (nothing to play).
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        !(self.fired || self.rock_broke || self.ship_crashed || self.saucer_destroyed)
+    }
 }
 
 /// Everything the renderer needs for one frame, copied out of the [`GameState`].
@@ -68,10 +106,21 @@ pub struct Snapshot {
     pub high_scores: HighScores,
     /// Physics steps run so far: changes whenever the snapshot is replaced.
     pub tick: u64,
+    /// The game's difficulty (kept live across `NewGame`).
+    pub difficulty: Difficulty,
+    /// Sounds this frame asked for ([`SoundCue`]; only the last publish's window).
+    pub sound: SoundCue,
+    /// Whether the engine fired during the last step (drives the thrust loop).
+    pub thrusting: bool,
+    /// How many asteroids are on screen (drives the heartbeat's tempo).
+    pub rocks: u32,
 }
 
 impl Snapshot {
     /// Copies the frame out of `game` after `tick` steps.
+    ///
+    /// The sound cues are computed by the worker (it diffs the state across steps, which a
+    /// single `&GameState` cannot see), so this starts them empty.
     #[must_use]
     pub fn of(game: &GameState, tick: u64) -> Self {
         let mut cmds = draw_list(game);
@@ -87,6 +136,10 @@ impl Snapshot {
             wave: game.wave,
             high_scores: game.high_scores.clone(),
             tick,
+            difficulty: game.difficulty,
+            sound: SoundCue::default(),
+            thrusting: game.ship.is_some_and(|ship| ship.thrusting),
+            rocks: game.asteroids.len() as u32,
         }
     }
 }
@@ -120,6 +173,8 @@ impl PhysicsThread {
         };
         let (commands, inbox) = mpsc::channel();
         let (save_tx, saves) = mpsc::channel();
+        let seen = Counts::of(&game);
+        let starfield_on = !game.stars.is_empty();
         let worker = Worker {
             game,
             input: InputState::new(),
@@ -127,6 +182,9 @@ impl PhysicsThread {
             shared: shared.clone(),
             inbox,
             saves: save_tx,
+            starfield_on,
+            cues: SoundCue::default(),
+            seen,
         };
         let handle = thread::Builder::new()
             .name("physics".into())
@@ -203,6 +261,49 @@ struct Worker {
     shared: Shared,
     inbox: Receiver<Cmd>,
     saves: Sender<HighScores>,
+    /// Settings that survive a `NewGame`: whether the starfield should exist.
+    starfield_on: bool,
+    /// Sound cues of the current batch of steps, waiting for the next publish.
+    cues: SoundCue,
+    /// The counts the last diff was made from ([`step`](Worker::step) turns changes into cues).
+    seen: Counts,
+}
+
+/// The handful of numbers [`Worker::step`] diffs to find out what happened.
+#[derive(Clone, Copy)]
+struct Counts {
+    player_bullets: usize,
+    rocks: usize,
+    lives: u32,
+    saucer: bool,
+    score: u32,
+}
+
+impl Counts {
+    fn of(game: &GameState) -> Self {
+        Self {
+            player_bullets: game.player_bullets(),
+            rocks: game.asteroids.len(),
+            lives: game.lives,
+            saucer: game.saucer.is_some(),
+            score: game.score,
+        }
+    }
+
+    /// What changed between the two states, as sound cues.
+    fn diff(&self, next: &Self) -> SoundCue {
+        let score_jump = next.score > self.score;
+        SoundCue {
+            fired: next.player_bullets > self.player_bullets,
+            rock_broke: next.rocks < self.rocks,
+            ship_crashed: next.lives < self.lives,
+            // A saucer vanishing without leaving any score behind just left the screen;
+            // a destroyed one was shot or rammed (scored), or hit a rock (one broke too).
+            saucer_destroyed: self.saucer
+                && !next.saucer
+                && (score_jump || next.rocks < self.rocks),
+        }
+    }
 }
 
 impl Worker {
@@ -244,7 +345,31 @@ impl Worker {
                 self.input.release(Action::Pause);
             }
             Cmd::Quit => self.shared.running.store(false, Ordering::Release),
-            Cmd::NewGame => self.game = fresh_game(&mut self.game),
+            Cmd::NewGame => {
+                self.game = fresh_game(&mut self.game);
+                self.settings_apply_starfield();
+                self.seen = Counts::of(&self.game);
+                self.cues = SoundCue::default();
+            }
+            Cmd::Difficulty(difficulty) => {
+                // Saucer cadence reads this when the next one is scheduled; no restart needed.
+                self.game.difficulty = difficulty;
+            }
+            Cmd::Starfield(on) => {
+                self.starfield_on = on;
+                self.settings_apply_starfield();
+            }
+        }
+    }
+
+    /// Lines the world back up with the remembered starfield setting.
+    fn settings_apply_starfield(&mut self) {
+        if self.starfield_on {
+            if self.game.stars.is_empty() {
+                self.game.stars = new_field(&mut self.game.rng);
+            }
+        } else {
+            self.game.stars.clear();
         }
     }
 
@@ -252,14 +377,19 @@ impl Worker {
         self.game.step(DT, &self.input);
         self.input.end_step();
         self.tick += 1;
+        let next = Counts::of(&self.game);
+        self.cues.merge(self.seen.diff(&next));
+        self.seen = next;
         if let Some(scores) = self.game.take_scores_to_save() {
             let _ = self.saves.send(scores.clone()); // the GUI may already be gone: nothing to save to
         }
     }
 
     /// Builds the snapshot outside the lock, then holds the write lock only for the swap.
-    fn publish(&self) {
-        let next = Snapshot::of(&self.game, self.tick);
+    fn publish(&mut self) {
+        let mut next = Snapshot::of(&self.game, self.tick);
+        next.sound = self.cues;
+        self.cues = SoundCue::default();
         let mut slot = self
             .shared
             .snapshot
@@ -393,5 +523,77 @@ mod tests {
             snapshot.cmds.len(),
             world.len() + hud_draw_list(&game).len()
         );
+    }
+
+    /// How many background-star dots a snapshot shows (the starfield toggle's signal).
+    fn star_dots(snapshot: &Snapshot) -> usize {
+        snapshot
+            .cmds
+            .iter()
+            .filter(|cmd| match cmd {
+                DrawCmd::Point { color, .. } => {
+                    *color == vectroids_core::theme::STAR_FAR
+                        || *color == vectroids_core::theme::STAR_NEAR
+                }
+                _ => false,
+            })
+            .count()
+    }
+
+    #[test]
+    fn difficulty_command_changes_the_running_game() {
+        let physics = PhysicsThread::spawn(GameState::new(42)).unwrap_or_else(|e| panic!("{e}"));
+        physics.send(Cmd::Difficulty(Difficulty::Hard));
+        assert!(eventually(|| {
+            physics.snapshot().difficulty == Difficulty::Hard
+        }));
+        physics.send(Cmd::Difficulty(Difficulty::Easy));
+        assert!(eventually(|| {
+            physics.snapshot().difficulty == Difficulty::Easy
+        }));
+    }
+
+    #[test]
+    fn starfield_switch_turns_the_stars_off_and_back_on() {
+        let physics = PhysicsThread::spawn(GameState::new(42)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(eventually(|| star_dots(&physics.snapshot()) > 0));
+
+        physics.send(Cmd::Starfield(false));
+        assert!(eventually(|| star_dots(&physics.snapshot()) == 0));
+
+        physics.send(Cmd::Starfield(true));
+        assert!(eventually(|| star_dots(&physics.snapshot()) > 0));
+    }
+
+    #[test]
+    fn a_fresh_game_keeps_the_starfield_setting() {
+        let physics = PhysicsThread::spawn(GameState::new(42)).unwrap_or_else(|e| panic!("{e}"));
+        physics.send(Cmd::Starfield(false));
+        assert!(eventually(|| star_dots(&physics.snapshot()) == 0));
+
+        physics.send(Cmd::NewGame);
+        assert!(eventually(|| {
+            let snapshot = physics.snapshot();
+            snapshot.score == 0 && star_dots(&snapshot) == 0
+        }));
+    }
+
+    #[test]
+    fn the_engine_marks_the_snapshot_and_a_shot_cues_the_gun() {
+        let physics = PhysicsThread::spawn(GameState::new(42)).unwrap_or_else(|e| panic!("{e}"));
+        physics.send(Cmd::Input(Action::Thrust, true));
+        assert!(eventually(|| physics.snapshot().thrusting));
+        physics.send(Cmd::Input(Action::Thrust, false));
+        assert!(eventually(|| !physics.snapshot().thrusting));
+
+        physics.send(Cmd::Input(Action::Fire, true));
+        physics.send(Cmd::Input(Action::Fire, false));
+        // A cue lives for one publish; poll until that publish is seen.
+        let fired = (0..200).any(|_| {
+            let fired = physics.snapshot().sound.fired;
+            thread::sleep(Duration::from_millis(2));
+            fired
+        });
+        assert!(fired, "no publish carried the fire cue");
     }
 }
