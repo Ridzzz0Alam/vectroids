@@ -23,6 +23,9 @@ use vectroids_gui::{
     view::{Glow, Playfield},
 };
 
+/// The CRT look, compiled in. `asset!()` only resolves under the `dx` CLI; with plain
+/// `cargo run` it links a placeholder URL and no CSS loads, so the stylesheet goes into `<head>`.
+const STYLE: &str = include_str!("../assets/style.css");
 /// How often the render loop looks for a new snapshot (~60 Hz).
 const FRAME: Duration = Duration::from_micros(16_667);
 /// The high-score table, next to where the game is started (shared with the TUI).
@@ -37,6 +40,7 @@ fn main() {
             Config::new()
                 .with_window(window)
                 .with_background_color((0, 0, 0, 255))
+                .with_custom_head(format!("<style>{STYLE}</style>"))
                 .with_menu(None),
         )
         .launch(App);
@@ -87,7 +91,6 @@ impl PartialEq for Physics {
 fn App() -> Element {
     let started = use_hook(start_physics);
     rsx! {
-        document::Stylesheet { href: asset!("/assets/style.css") }
         {match started {
             Ok((physics, notice, settings)) => rsx! { Game { physics, notice, settings } },
             Err(message) => rsx! {
@@ -124,8 +127,13 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
             let mut last_beat = Instant::now();
             let mut fps_frames = 0u32;
             let mut fps_window = Instant::now();
+            // A fixed-rate ticker, not `sleep(FRAME)` per loop: Windows timers round each sleep up
+            // to ~15.6 ms steps, so 16.7 ms sleeps often took ~31 ms (~38 FPS). The interval
+            // keeps its own schedule, so the rounding averages out to 60 Hz.
+            let mut ticker = tokio::time::interval(FRAME);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                tokio::time::sleep(FRAME).await;
+                ticker.tick().await;
                 if let Some(scores) = physics.take_scores_to_save()
                     && let Err(err) = scores.save(SCORES_FILE)
                 {

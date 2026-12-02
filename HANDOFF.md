@@ -111,8 +111,10 @@ asked, **one task per commit**, and stage only that task's files (check `git sta
 the Progress Log first). Still prefer one agent at a time.
 
 ## 10.2 (done 2026-12-02)
-- The GUI now loads `assets/style.css` via `document::Stylesheet { href: asset!("/assets/style.css") }`
-  (dev asset resolution serves it from the crate's `assets/` dir — verified in dioxus-desktop 0.7.10).
+- `assets/style.css` is compiled in (`include_str!`) and injected with `Config::with_custom_head`.
+  (10.2 used `document::Stylesheet { href: asset!(..) }`, but `asset!` only resolves under the `dx`
+  CLI: with `cargo run` it linked a placeholder URL and **no CSS loaded at all**, so the overlays
+  fell below the playfield. Found and fixed in a live GUI run after 11.2.)
 - Neon glow = SVG filter `<filter id="glow">` (feGaussianBlur 0.9 + feMerge) in `view.rs`'s
   `<defs>`, applied by CSS to `svg.playfield > g`. If frames drop, lower `GLOW_BLUR` or
   glow the polylines only.

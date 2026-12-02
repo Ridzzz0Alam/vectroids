@@ -76,7 +76,7 @@ svg.playfield > g {
 .hud {
     position: fixed;
     top: 0.6em;
-    right: 1em;
+    right: 4.6em; /* clear of the gear button */
     z-index: 2;
     display: flex;
     gap: 1.4em;
