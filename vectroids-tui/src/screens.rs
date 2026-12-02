@@ -7,7 +7,7 @@ use ratatui::{
     text::Line,
     widgets::{Block, Borders, Clear, Paragraph},
 };
-use vectroids_core::{GameState, HighScores, Scene, score::NAME_LEN};
+use vectroids_core::{HighScores, Scene, score::NAME_LEN};
 
 /// Accent colour for headings and prompts on the overlays.
 const ACCENT: Color = Color::Cyan;
@@ -123,23 +123,23 @@ fn with_notice(mut lines: Vec<Line<'static>>, notice: Option<&str>) -> Vec<Line<
     lines
 }
 
-/// Draws the overlay belonging to `game`'s current scene, if any. `notice` reports a
-/// score-file problem on the title and high-score screens.
-pub fn render(frame: &mut Frame, game: &GameState, notice: Option<&str>) {
-    let blink = press_enter_visible(game.scene_time);
-    match &game.scene {
+/// Draws the overlay belonging to the snapshot's current scene, if any. `notice`
+/// reports a score-file problem on the title and high-score screens.
+pub fn render(frame: &mut Frame, snapshot: &crate::physics::Snapshot, notice: Option<&str>) {
+    let blink = press_enter_visible(snapshot.scene_time);
+    match &snapshot.scene {
         Scene::Title => overlay(frame, with_notice(title_lines(blink), notice)),
         Scene::HighScores => overlay(
             frame,
-            with_notice(high_score_lines(&game.high_scores), notice),
+            with_notice(high_score_lines(&snapshot.high_scores), notice),
         ),
         Scene::Paused => overlay(frame, pause_lines()),
         Scene::GameOver {
             enter_name: Some(name),
-        } => overlay(frame, name_entry_lines(game.score, name, blink)),
+        } => overlay(frame, name_entry_lines(snapshot.score, name, blink)),
         Scene::GameOver { enter_name: None } => overlay(
             frame,
-            game_over_lines(game.score, press_enter_visible(game.scene_time)),
+            game_over_lines(snapshot.score, press_enter_visible(snapshot.scene_time)),
         ),
         Scene::Playing | Scene::LifeLost { .. } => {}
     }

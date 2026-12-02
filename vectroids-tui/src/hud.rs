@@ -9,7 +9,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use vectroids_core::{GameState, Scene};
+use vectroids_core::Scene;
 
 /// The glyph for one remaining life.
 const LIFE_ICON: &str = "▲";
@@ -40,16 +40,16 @@ pub fn status_line(wave: u32, fps: f32, show_fps: bool) -> Line<'static> {
 }
 
 /// Renders the text HUD in the top-right corner while a game is going on.
-pub fn render(frame: &mut Frame, game: &GameState, fps: f32, show_fps: bool) {
-    if matches!(game.scene, Scene::Title | Scene::HighScores) {
+pub fn render(frame: &mut Frame, snapshot: &crate::physics::Snapshot, fps: f32, show_fps: bool) {
+    if matches!(snapshot.scene, Scene::Title | Scene::HighScores) {
         return;
     }
-    let lives = if matches!(game.scene, Scene::GameOver { .. }) {
+    let lives = if matches!(snapshot.scene, Scene::GameOver { .. }) {
         0
     } else {
-        game.lives
+        snapshot.lives
     };
-    let lines = vec![lives_line(lives), status_line(game.wave, fps, show_fps)];
+    let lines = vec![lives_line(lives), status_line(snapshot.wave, fps, show_fps)];
     let area = Rect::new(0, 0, frame.area().width, 2);
     frame.render_widget(Paragraph::new(lines).alignment(Alignment::Right), area);
 }

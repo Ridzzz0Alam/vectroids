@@ -1533,6 +1533,9 @@ version = "0.1.0"
 [[package]]
 name = "vectroids-gui"
 version = "0.1.0"
+dependencies = [
+ "vectroids-core",
+]
 
 [[package]]
 name = "vectroids-tui"

@@ -1,11 +1,12 @@
-# HANDOFF — session notes (2026-12-02, updated after 8.4 by GLM)
+# HANDOFF — session notes (2026-12-02, updated after 9.2/9.3 by GLM)
 
 Quick "where are we" for the next session (any agent). The source of truth is still
 **PLAN.md**: checkboxes plus the per-task Progress Log at the bottom.
 
 ## Status
-- **37 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
-  Phases 9 (physics thread), 10 (Dioxus GUI), 11 (A2 hand-in) remain.
+- **40 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
+  Phase 9 (physics thread) is complete: 9.1 (gui, Claude) + 9.2 (the TUI runs the same
+  model, GLM) + 9.3 (gui file tests, GLM). Phases 10 (Dioxus GUI) and 11 (hand-in) remain.
 - Verified at handoff time: build, test (**196 core + 6 gameplay + 6 settings + 36 TUI + 10 doc tests = 254 passing**), clippy `-D warnings`, `cargo fmt`, and
   `cargo doc --no-deps` (now warning-free, enforced by `#![warn(missing_docs)]` in core).
 - Full game loop exists: title (attract) → play through waves → game over → initials →
@@ -27,7 +28,7 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 |---|---|---|
 | 1.2–1.6, 2.1 | Kimi | Maths, phantom units, RNG, TUI loop |
 | 2.2, 2.3, 3.1, 3.4, 3.6, 4.2, 4.4–4.6, 5.2, 5.3, 5.5, 5.6, 6.2, 7.1–7.3, 8.2 | GLM | Draw list, shapes, asteroids, gameplay tests, dust/sparks/flame flicker, shake + `shake_offset`, starfield, per-size theme, `hud.rs`, `screens.rs`, `config.rs`, `tests/settings.rs`, saucer explosion + red saucer bullets, README, rustdoc completeness |
-| 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs` |
+| 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3, 9.1 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs`, the GUI physics thread |
 
 ## Next tasks
 - **Claude / Kimi ([Hard]):** **8.3 `glyphs!`** — the vector font (digits+A–Z as line
@@ -75,6 +76,14 @@ Quick "where are we" for the next session (any agent). The source of truth is st
   releases. `Key(crossterm KeyCode)` newtype + `TryFrom` in `vectroids-tui/src/keys.rs`.
 - Rustdoc: every public core item is documented (`#![warn(missing_docs)]` in
   `vectroids-core/src/lib.rs`); keep it that way.
+- Phase 9 threading exists twice, on purpose (front-end agnostic): the GUI's
+  `vectroids-gui/src/physics_thread.rs` (8.x/9.1) and the TUI's
+  `vectroids-tui/src/physics.rs` (9.2) - same model, same rules (snapshot built outside
+  the lock; write lock only for the swap; `while let` command drain; prompt stop with a
+  5 ms sleep bound; saver channel). `Keyboard::expire` now returns the actions it
+  released so Timed-mode expiries reach the thread. File-level thread tests live in
+  `vectroids-gui/tests/physics_thread.rs`; snapshot-based no-panic render tests live in
+  `app.rs`.
 - `macros.rs`: `polygon!` (8.1) + `shapes!` (8.2, accepts `#[doc]`-style `#[$meta]` per
   entry). All shape tables in `shapes.rs` are macro-generated now; the pre-8.2 arrays
   survive as `cfg(test)` `OLD_*` copies for 8.4. `shapes::SAUCER` was reconstructed in

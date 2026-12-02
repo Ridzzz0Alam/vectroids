@@ -173,14 +173,18 @@ impl Keyboard {
         }
     }
 
-    /// In [`ReleaseMode::Timed`], releases keys whose hold time ran out before `now`.
-    pub fn expire(&mut self, now: Instant) {
+    /// In [`ReleaseMode::Timed`], releases keys whose hold time ran out before `now`,
+    /// returning what was released so the physics thread can be told a key went up.
+    pub fn expire(&mut self, now: Instant) -> Vec<Action> {
+        let mut released = Vec::new();
         for (action, deadline) in Action::ALL.into_iter().zip(self.deadlines.iter_mut()) {
             if deadline.is_some_and(|d| now >= d) {
                 *deadline = None;
                 self.input.release(action);
+                released.push(action);
             }
         }
+        released
     }
 
     fn handle_key(&mut self, action: Action, kind: KeyEventKind, now: Instant) {
@@ -282,7 +286,8 @@ mod tests {
 
         keyboard.expire(t0 + INITIAL_HOLD - Duration::from_millis(1));
         assert!(keyboard.input().is_held(Action::Thrust));
-        keyboard.expire(t0 + INITIAL_HOLD);
+        let released = keyboard.expire(t0 + INITIAL_HOLD);
+        assert_eq!(released, vec![Action::Thrust]);
         assert!(!keyboard.input().is_held(Action::Thrust));
     }
 

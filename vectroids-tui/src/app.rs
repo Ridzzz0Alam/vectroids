@@ -3,24 +3,24 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use crossterm::event;
-use ratatui::{DefaultTerminal, Frame};
-use vectroids_core::{
-    Action, DT, DrawCmd, GameState, HighScores, InputState, config, draw_list, hud_draw_list,
-    shake_offset,
+use crossterm::{
+    event,
+    event::{Event, KeyEventKind},
 };
+use ratatui::{DefaultTerminal, Frame};
+use vectroids_core::{Action, GameState, HighScores, InputState, config};
 
 use crate::{
     draw, hud,
-    keys::{self, Keyboard, ReleaseMode},
+    keys::{self, Key, Keyboard, ReleaseMode},
+    physics::{self, PhysicsThread, Snapshot},
     screens,
 };
 
-const STEP: Duration = Duration::from_nanos(8_333_333);
-const MAX_ELAPSED: Duration = Duration::from_millis(250);
-const FRAME_DURATION: Duration = Duration::from_micros(16_667);
 /// The high-score table, next to where the game is started.
 const SCORES_FILE: &str = "scores.txt";
+/// Longest a frame waits before redrawing (~60 FPS).
+const FRAME_DURATION: Duration = Duration::from_micros(16_667);
 
 /// Initialises the terminal, runs the app, and always restores the terminal afterwards:
 /// on a normal exit, on an I/O error, and on a panic (via the hooks installed here).
@@ -53,79 +53,75 @@ fn pop_flags_on_panic() {
 }
 
 fn run_loop(terminal: &mut DefaultTerminal, release_mode: ReleaseMode) -> io::Result<()> {
-    let mut fixed_step = FixedStepAccumulator::default();
-    let mut previous = Instant::now();
-    let mut fps = FpsCounter::new(previous);
-    let mut game = GameState::title(clock_seed());
+    let mut fps = FpsCounter::new(Instant::now());
     let mut keyboard = Keyboard::new(release_mode);
     let mut show_fps = true;
     // Difficulty sets saucer frequency; starfield/theme wait for the A2 settings panel.
     let (settings, config_warning) = config::load(config::CONFIG_FILE);
+    let mut game = GameState::title(clock_seed());
     game.difficulty = settings.difficulty;
     let mut notice = load_scores(&mut game);
     if let Some(error) = config_warning {
         push_notice(&mut notice, format!("config: {error}"));
     }
+    // The core runs unchanged on its own thread (Phase 9.2); this loop only draws.
+    let physics = PhysicsThread::spawn(game)?;
 
     loop {
         let frame_started = Instant::now();
 
         while event::poll(Duration::ZERO)? {
-            keyboard.handle_event(&event::read()?, Instant::now());
+            let event = event::read()?;
+            keyboard.handle_event(&event, Instant::now());
+            // Forward every key edge to the thread: it owns its own input state.
+            if let Event::Key(key) = &event
+                && let Ok(action) = Action::try_from(Key(key.code))
+            {
+                let down = key.kind != KeyEventKind::Release;
+                physics.send(physics::Cmd::Input(action, down));
+            }
         }
         let now = Instant::now();
-        keyboard.expire(now);
-        if keyboard.input().was_pressed(Action::Quit) {
-            return Ok(());
+        // Timed mode: the thread learns that a key "came up" when its hold ran out.
+        for action in keyboard.expire(now) {
+            physics.send(physics::Cmd::Input(action, false));
         }
-
-        let steps = fixed_step.advance(now.duration_since(previous));
-        previous = now;
-        if toggles_fps(keyboard.input(), steps) {
+        if keyboard.input().was_pressed(Action::Quit) {
+            return Ok(()); // dropping `physics` stops and joins the thread
+        }
+        if toggles_fps(keyboard.input()) {
             show_fps = !show_fps;
         }
-        for _ in 0..steps {
-            game.step(DT, keyboard.input());
-            keyboard.end_step();
-        }
-        if let Some(scores) = game.take_scores_to_save()
+        keyboard.end_step();
+
+        if let Some(scores) = physics.take_scores_to_save()
             && let Err(err) = scores.save(SCORES_FILE)
         {
             notice = Some(format!("could not save scores: {err}"));
         }
 
-        let mut draw_cmds = draw_list(&game);
-        // Vector-font score/title last, so it stays on top in shared Braille cells.
-        draw_cmds.extend(hud_draw_list(&game));
-
+        let snapshot = physics.snapshot();
         terminal.draw(|frame| {
-            render_frame(
-                frame,
-                &game,
-                &draw_cmds,
-                notice.as_deref(),
-                fps.value(),
-                show_fps,
-            );
+            render_frame(frame, &snapshot, notice.as_deref(), fps.value(), show_fps);
         })?;
+        drop(snapshot);
         fps.record(Instant::now());
 
         std::thread::sleep(FRAME_DURATION.saturating_sub(frame_started.elapsed()));
     }
 }
 
-/// Draws one whole frame: the playfield, then the HUD, then any scene overlay on top.
+/// Draws one whole frame from the snapshot: the playfield, then any scene overlay on top.
 fn render_frame(
     frame: &mut Frame,
-    game: &GameState,
-    draw_cmds: &[DrawCmd],
+    snapshot: &Snapshot,
     notice: Option<&str>,
     fps: f32,
     show_fps: bool,
 ) {
-    draw::render(frame, draw_cmds, shake_offset(game));
-    hud::render(frame, game, fps, show_fps);
-    screens::render(frame, game, notice);
+    draw::render(frame, &snapshot.cmds, snapshot.shake);
+    hud::render(frame, snapshot, fps, show_fps);
+    screens::render(frame, snapshot, notice);
 }
 
 /// Loads `scores.txt` into `game`; on error keeps a fresh table and returns the message to show.
@@ -147,11 +143,11 @@ fn push_notice(notice: &mut Option<String>, message: String) {
     }
 }
 
-/// True if F should flip the FPS readout this frame. A press stays "pressed" until a physics
-/// step clears it, so only frames that run a step count it; otherwise one press would toggle
-/// on every frame until the next step and could cancel itself out.
-fn toggles_fps(input: &InputState, steps: u32) -> bool {
-    steps > 0 && input.was_pressed(Action::ToggleFps)
+/// True if F should flip the FPS readout this frame. Each frame's `end_step` clears the
+/// one-shot press, so a single F press toggles exactly once even when frames run no physics
+/// (the thread steps, this loop does not) and even in the presence of auto-repeat.
+fn toggles_fps(input: &InputState) -> bool {
+    input.was_pressed(Action::ToggleFps)
 }
 
 /// A different seed each run; the front-end may read the clock, the core may not.
@@ -159,23 +155,6 @@ fn clock_seed() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64)
-}
-
-#[derive(Default)]
-struct FixedStepAccumulator {
-    accumulated: Duration,
-}
-
-impl FixedStepAccumulator {
-    fn advance(&mut self, elapsed: Duration) -> u32 {
-        self.accumulated += elapsed.min(MAX_ELAPSED);
-        let mut steps = 0;
-        while self.accumulated >= STEP {
-            self.accumulated -= STEP;
-            steps += 1;
-        }
-        steps
-    }
 }
 
 struct FpsCounter {
@@ -216,22 +195,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_fps_press_toggles_once_even_across_frames_without_steps() {
+    fn one_fps_press_toggles_once_across_many_frames() {
         let mut input = InputState::new();
         input.press(Action::ToggleFps);
         let mut toggles = 0;
-        for steps in [0, 0, 2, 1, 0] {
-            toggles += u32::from(toggles_fps(&input, steps));
-            for _ in 0..steps {
-                input.end_step();
-            }
+        // Frames pass with no physics in between; each frame still ends a step.
+        for _ in 0..5 {
+            toggles += u8::from(toggles_fps(&input));
+            input.end_step();
         }
         assert_eq!(toggles, 1);
     }
 
-    /// Every scene, including a qualifying game over with name entry.
-    fn every_scene() -> Vec<GameState> {
-        let mut scenes = Vec::new();
+    /// Every scene, including a qualifying game over with name entry, as snapshots.
+    fn every_snapshot() -> Vec<Snapshot> {
+        let mut snapshots = Vec::new();
         for scene in [
             Scene::Title,
             Scene::HighScores,
@@ -245,9 +223,9 @@ mod tests {
         ] {
             let mut game = GameState::new(7);
             game.scene = scene;
-            scenes.push(game);
+            snapshots.push(Snapshot::of(&game, 0));
         }
-        scenes
+        snapshots
     }
 
     #[test]
@@ -263,16 +241,11 @@ mod tests {
             (300, 90),
         ];
         for (width, height) in sizes {
-            for mut game in every_scene() {
-                game.step(DT, &InputState::new());
-                let mut cmds = draw_list(&game);
-                cmds.extend(hud_draw_list(&game));
+            for snapshot in every_snapshot() {
                 let mut terminal = Terminal::new(TestBackend::new(width, height))
                     .unwrap_or_else(|err| match err {});
                 terminal
-                    .draw(|frame| {
-                        render_frame(frame, &game, &cmds, Some("a long notice"), 60.0, true)
-                    })
+                    .draw(|frame| render_frame(frame, &snapshot, Some("a long notice"), 60.0, true))
                     .unwrap_or_else(|err| match err {});
             }
         }
@@ -282,7 +255,6 @@ mod tests {
     fn resizing_between_frames_never_panics() {
         let mut terminal =
             Terminal::new(TestBackend::new(80, 24)).unwrap_or_else(|err| match err {});
-        let mut game = GameState::new(3);
         for (i, (width, height)) in [(80, 24), (3, 1), (0, 0), (200, 60), (1, 40)]
             .into_iter()
             .enumerate()
@@ -291,31 +263,11 @@ mod tests {
             terminal
                 .resize(Rect::new(0, 0, width, height))
                 .unwrap_or_else(|err| match err {});
-            for _ in 0..=i * 30 {
-                game.step(DT, &InputState::new());
-            }
-            let cmds = draw_list(&game);
+            let snapshot = &every_snapshot()[i];
             terminal
-                .draw(|frame| render_frame(frame, &game, &cmds, None, 30.0, false))
+                .draw(|frame| render_frame(frame, snapshot, None, 30.0, false))
                 .unwrap_or_else(|err| match err {});
         }
-    }
-
-    #[test]
-    fn fixed_step_accumulator_runs_whole_steps_and_keeps_the_remainder() {
-        let mut accumulator = FixedStepAccumulator::default();
-
-        assert_eq!(accumulator.advance(STEP - Duration::from_nanos(1)), 0);
-        assert_eq!(accumulator.advance(Duration::from_nanos(1)), 1);
-        assert_eq!(accumulator.advance(STEP * 3 + STEP / 2), 3);
-        assert_eq!(accumulator.advance(Duration::ZERO), 0);
-    }
-
-    #[test]
-    fn fixed_step_accumulator_clamps_long_frames() {
-        let mut accumulator = FixedStepAccumulator::default();
-
-        assert_eq!(accumulator.advance(Duration::from_secs(10)), 30);
     }
 
     #[test]
