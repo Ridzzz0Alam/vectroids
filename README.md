@@ -74,8 +74,8 @@ its box; terminal prompts look the same).
 
 The **GUI adds two mouse affordances**: the ⚙ gear opens a settings panel — difficulty,
 glow strength (session setting; the config file's format is owned by core) and the
-starfield, `SAVE`d to `vectroids.cfg` — plus a `NEW GAME` button. Close the panel and
-click the playfield once to get keyboard focus back.
+starfield, `SAVE`d to `vectroids.cfg` — plus a `NEW GAME` button. Closing the panel (or starting a new game) hands the
+keyboard straight back to the game.
 
 ## What you play
 

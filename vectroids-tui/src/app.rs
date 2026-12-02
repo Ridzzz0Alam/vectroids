@@ -87,7 +87,11 @@ fn run_loop(terminal: &mut DefaultTerminal, release_mode: ReleaseMode) -> io::Re
             physics.send(physics::Cmd::Input(action, false));
         }
         if keyboard.input().was_pressed(Action::Quit) {
-            return Ok(()); // dropping `physics` stops and joins the thread
+            // Stop and join the thread, then write a table it finished in its last steps.
+            if let Some(scores) = physics.finish() {
+                let _ = scores.save(SCORES_FILE); // quitting: no screen left to report it on
+            }
+            return Ok(());
         }
         if toggles_fps(keyboard.input()) {
             show_fps = !show_fps;
@@ -100,11 +104,11 @@ fn run_loop(terminal: &mut DefaultTerminal, release_mode: ReleaseMode) -> io::Re
             notice = Some(format!("could not save scores: {err}"));
         }
 
-        let snapshot = physics.snapshot();
+        // Copy the frame out so terminal I/O never holds the lock the physics thread swaps under.
+        let snapshot = physics.snapshot().clone();
         terminal.draw(|frame| {
             render_frame(frame, &snapshot, notice.as_deref(), fps.value(), show_fps);
         })?;
-        drop(snapshot);
         fps.record(Instant::now());
 
         std::thread::sleep(FRAME_DURATION.saturating_sub(frame_started.elapsed()));

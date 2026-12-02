@@ -161,6 +161,13 @@ impl PhysicsThread {
         self.shutdown()
     }
 
+    /// Stops the thread, waits for it, then returns any table it finished in its last steps
+    /// (nothing can be sent after the join, so no score is lost on quit).
+    pub fn finish(mut self) -> Option<HighScores> {
+        self.shutdown();
+        self.take_scores_to_save()
+    }
+
     fn shutdown(&mut self) -> bool {
         self.shared.running.store(false, Ordering::Release);
         let _ = self.commands.send(Cmd::Quit); // fails only if the thread already ended
@@ -239,12 +246,15 @@ impl Worker {
     /// Builds the snapshot outside the lock, then holds the write lock only for the swap.
     fn publish(&self) {
         let next = Snapshot::of(&self.game, self.tick);
-        let mut slot = self
-            .shared
-            .snapshot
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = next;
+        let old = {
+            let mut slot = self
+                .shared
+                .snapshot
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            std::mem::replace(&mut *slot, next)
+        };
+        drop(old); // freeing the old frame's buffers happens after the lock is released
     }
 }
 
@@ -290,6 +300,25 @@ mod tests {
         let started = Instant::now();
         assert!(physics.stop());
         assert!(started.elapsed() < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn finish_hands_back_a_table_the_gui_never_took() {
+        // Two initials locked, the third being chosen: one Fire saves the table.
+        let mut game = GameState::new(42);
+        game.score = 1_000;
+        game.lives = 0;
+        game.scene = Scene::GameOver {
+            enter_name: Some("ABC".into()),
+        };
+        let physics = PhysicsThread::spawn(game).unwrap_or_else(|e| panic!("{e}"));
+        physics.send(Cmd::Input(Action::Fire, true));
+        physics.send(Cmd::Input(Action::Fire, false));
+        assert!(eventually(|| physics.snapshot().scene == Scene::HighScores));
+        let saved = physics
+            .finish()
+            .unwrap_or_else(|| panic!("the table was lost on quit"));
+        assert_eq!(saved.best(), 1_000);
     }
 
     #[test]

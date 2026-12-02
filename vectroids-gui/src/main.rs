@@ -131,23 +131,28 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
                 {
                     notice.set(Some(format!("could not save scores: {err}")));
                 }
+                // Cues come over their own channel, so none is lost between two polls.
+                audio.apply_cues(physics.take_sound_cues());
                 // Copy out under the read lock, then let go of it before touching the UI.
                 let latest = {
                     let snapshot = physics.snapshot();
                     (snapshot.tick != frame.peek().tick).then(|| snapshot.clone())
                 };
                 if let Some(latest) = latest {
-                    // Sound first: the cues belong to this frame, and the engine follows it.
-                    audio.apply_cues(latest.sound);
                     audio.set_thrust(latest.thrusting);
                     if matches!(latest.scene, Scene::Playing | Scene::LifeLost { .. }) {
                         let period = Duration::from_secs_f32(sound::heartbeat_period(
                             latest.rocks,
                             latest.wave,
                         ));
-                        while last_beat.elapsed() >= period {
+                        if last_beat.elapsed() >= period {
                             audio.beat();
                             last_beat += period;
+                            // After a stall (window hidden, slow frame) resync instead of
+                            // firing every missed beat at once.
+                            if last_beat.elapsed() >= period {
+                                last_beat = Instant::now();
+                            }
                         }
                     } else {
                         last_beat = Instant::now();
@@ -166,11 +171,26 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
     });
 
     // Stop stepping as soon as the window goes away; the last `Rc` joins the thread on drop.
+    // A table finished in the last frame before closing is still written out.
     let stopper = physics.0.clone();
-    use_drop(move || stopper.shared().running.store(false, Ordering::Release));
+    use_drop(move || {
+        stopper.shared().running.store(false, Ordering::Release);
+        if let Some(scores) = stopper.take_scores_to_save() {
+            let _ = scores.save(SCORES_FILE); // the window is gone: nowhere left to report it
+        }
+    });
 
     // Keyboard: real key-down/up events from the focused root become `Cmd::Input` edges.
     let mut held = use_signal(HeldKeys::new);
+    // The root element, so closing the settings panel can hand the keyboard back to the game.
+    let mut root = use_signal(|| None::<Rc<MountedData>>);
+    let refocus = move || {
+        if let Some(element) = root.peek().clone() {
+            spawn(async move {
+                let _ = element.set_focus(true).await;
+            });
+        }
+    };
     let on_down = physics.0.clone();
     let on_up = physics.0.clone();
     let on_blur = physics.0.clone();
@@ -204,13 +224,24 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
             }
         }
         apply_open.set(false);
+        refocus();
     };
     let on_new_game = physics.0.clone();
     let new_game_sender = move |_| {
         let _ = on_new_game.send(Cmd::NewGame);
+        panel_open.set(false); // straight into the new game, keyboard on the playfield
+        refocus();
     };
-    let on_toggle = move |_| panel_open.toggle();
-    let on_close = move |_| panel_open.set(false);
+    let on_toggle = move |_| {
+        panel_open.toggle();
+        if !panel_open() {
+            refocus();
+        }
+    };
+    let on_close = move |_| {
+        panel_open.set(false);
+        refocus();
+    };
 
     // New game starts wave 1 with the current difficulty (the panel's only other action).
     rsx! {
@@ -221,7 +252,9 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
             autofocus: true,
             style: "outline: none;",
             onmounted: move |event| async move {
-                let _ = event.set_focus(true).await;
+                let element = event.data();
+                root.set(Some(element.clone()));
+                let _ = element.set_focus(true).await;
             },
             onkeydown: move |event| {
                 let code = event.code();

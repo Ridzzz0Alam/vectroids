@@ -4,11 +4,11 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 **PLAN.md**: checkboxes plus the per-task Progress Log at the bottom.
 
 ## Status
-- **46 of 47 tasks done. Phases 1–10 are complete (A1 and A2 code are done!)** — 11.1
-  (README update: architecture diagram, 7-technique table, GIF/screenshot slots) finished.
-  **Only 11.2 remains** ([Hard]) — the final A2 review: no deadlocks, no lock held during
-  `step`, GUI never blocks on physics, clean shutdown; plus the human jobs below.
-- Verified at handoff time: build, test (**296 passing: 196 core + 6 gameplay + 6 settings + 37 GUI + 2 GUI-file + 39 TUI + 10 doc tests**), clippy `-D warnings`, `cargo fmt`,
+- **47 of 47 tasks done. All phases are complete (A1 and A2).** 11.2 (final A2 review, Claude)
+  fixed: lost sound cues (now their own channel), the TUI holding the snapshot lock during
+  terminal I/O, scores finished right before quitting, keyboard focus after the settings
+  panel, heartbeat bursts after a stall. Only the human jobs below remain.
+- Verified at handoff time: build, test (**298 passing: 196 core + 6 gameplay + 6 settings + 38 GUI + 2 GUI-file + 40 TUI + 10 doc tests**), clippy `-D warnings`, `cargo fmt`,
   and `cargo doc --no-deps` (warning-free, enforced by `#![warn(missing_docs)]` in core).
 - Full game loop exists: title (attract) → play through waves → game over → initials →
   high-score table (real, persisted in `scores.txt`) → attract cycle. A broken
@@ -33,24 +33,14 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 | 10.2, 10.4, 10.5, 11.1 | GLM 5.3 (opencode) | Neon CRT `style.css` + `<defs>` glow filter, HTML HUD/scene screens/settings panel (`overlay.rs`), live settings cmds, `rodio` sound (`sound.rs` + synthesized WAVs, `SoundCue` diffing), A2 README rewrite |
 
 ## Next tasks
-- Only **11.2 final A2 review** remains ([Hard], Claude / Kimi): no deadlocks, no lock held
-  during `step`, GUI never blocks on physics, clean shutdown (thread joined on exit) — plus
-  a README/GIF skim with the user.
+- No code tasks left. Optional: stretch goals (PLAN.md §6).
 - Human: run the GUI (`cargo run -p vectroids-gui --release`) and play **with keyboard OR the
   settings panel** (gear ⚙ top-right: difficulty/glow/starfield SAVEs `vectroids.cfg`; NEW
-  GAME starts wave 1; after closing the panel, click the playfield once to get keyboard focus
-  back); check: attract screen + ENTER starts; neon glow/scanlines/vignette (glow is
+  GAME starts wave 1 and closes the panel; closing the panel hands the keyboard back to the game); check: attract screen + ENTER starts; neon glow/scanlines/vignette (glow is
   switchable in the panel); HUD lives/wave; F shows FPS; sounds — laser, rock break, ship
   crash, saucer warble, heartbeat speeding up as rocks drop, engine rumble while thrusting;
   P pause; Esc/Q quits. Then the TUI checklist below; **record the two README media slots**
-  (TUI GIF + GUI screenshot) once 11.2 passes.
-- Human: run the GUI (`cargo run -p vectroids-gui --release`) and play **with keyboard OR the
-  settings panel** (gear ⚙ top-right: difficulty/glow/starfield SAVEs `vectroids.cfg`; NEW
-  GAME starts wave 1; after closing the panel, click the playfield once to get keyboard focus
-  back); check: attract screen + ENTER starts; neon glow/scanlines/vignette (glow is
-  switchable in the panel); HUD lives/wave; F shows FPS; sounds — laser, rock break, ship
-  crash, saucer warble, heartbeat speeding up as rocks drop, engine rumble while thrusting;
-  P pause; Esc/Q quits. Then the TUI checklist below; record the README GIF.
+  (TUI GIF + GUI screenshot).
 
 ## Design decisions to know
 - `game/` is split: `mod.rs` (`GameState`, `Scene`, `step`, `SYSTEMS`), `world.rs`
@@ -150,10 +140,11 @@ the Progress Log first). Still prefer one agent at a time.
   `Player::connect_new(&Mixer)` + `repeat_infinite` + `set_volume(0|0.35)`.
 - Samples: `assets/sound/{fire,break,crash,saucer,beat-1,beat-2,thrust}.wav` (synthesized,
   committed; generator script lives outside the repo). The worker diffs per-step counts into
-  `SoundCue` in `physics_thread.rs` (core consumes its `GameEvent`s inside `step`, so events
+  `SoundCue` in `physics_thread.rs`, sent over their own channel and drained with
+  `take_sound_cues()` each GUI frame (11.2; core consumes its `GameEvent`s inside `step`, so events
   are not observable — diffing bullets↑/rocks↓/lives↓/saucer+score is the gui-only way); the
   heartbeat is GUI-side at `heartbeat_period(rocks, wave)`, alternating two tones, only while
   `Playing`/`LifeLost`.
-- `Snapshot` gained `difficulty/sound/thrusting/rocks`; worker keeps the starfield/difficulty
+- `Snapshot` gained `difficulty/thrusting/rocks` (`sound` moved to a channel in 11.2); worker keeps the starfield/difficulty
   settings across `NewGame`. 13 new tests (all pure or via the public `PhysicsThread` API).
 - Needs a manual GUI run: see "Next tasks" above.

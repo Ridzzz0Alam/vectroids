@@ -6,8 +6,10 @@
 //! - **out:** a [`Snapshot`] behind `Arc<RwLock<_>>`. A new snapshot is built *outside* the lock;
 //!   the write lock is held only for the swap, never during `step`, so a reader never waits for physics.
 //!
-//! Finished high-score tables come back over a second channel ([`PhysicsThread::take_scores_to_save`])
-//! so file I/O stays on the GUI side.
+//! Finished high-score tables ([`PhysicsThread::take_scores_to_save`]) and sound cues
+//! ([`PhysicsThread::take_sound_cues`]) come back over their own channels: file I/O stays on the
+//! GUI side, and a one-off event is never lost when two snapshots replace each other between two
+//! GUI frames (the thread publishes at 120 Hz, the GUI reads at ~60 Hz).
 
 use std::{
     io,
@@ -108,8 +110,6 @@ pub struct Snapshot {
     pub tick: u64,
     /// The game's difficulty (kept live across `NewGame`).
     pub difficulty: Difficulty,
-    /// Sounds this frame asked for ([`SoundCue`]; only the last publish's window).
-    pub sound: SoundCue,
     /// Whether the engine fired during the last step (drives the thrust loop).
     pub thrusting: bool,
     /// How many asteroids are on screen (drives the heartbeat's tempo).
@@ -118,9 +118,6 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// Copies the frame out of `game` after `tick` steps.
-    ///
-    /// The sound cues are computed by the worker (it diffs the state across steps, which a
-    /// single `&GameState` cannot see), so this starts them empty.
     #[must_use]
     pub fn of(game: &GameState, tick: u64) -> Self {
         let mut cmds = draw_list(game);
@@ -137,7 +134,6 @@ impl Snapshot {
             high_scores: game.high_scores.clone(),
             tick,
             difficulty: game.difficulty,
-            sound: SoundCue::default(),
             thrusting: game.ship.is_some_and(|ship| ship.thrusting),
             rocks: game.asteroids.len() as u32,
         }
@@ -158,6 +154,7 @@ pub struct PhysicsThread {
     shared: Shared,
     commands: Sender<Cmd>,
     saves: Receiver<HighScores>,
+    sounds: Receiver<SoundCue>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -173,6 +170,7 @@ impl PhysicsThread {
         };
         let (commands, inbox) = mpsc::channel();
         let (save_tx, saves) = mpsc::channel();
+        let (sound_tx, sounds) = mpsc::channel();
         let seen = Counts::of(&game);
         let starfield_on = !game.stars.is_empty();
         let worker = Worker {
@@ -182,6 +180,7 @@ impl PhysicsThread {
             shared: shared.clone(),
             inbox,
             saves: save_tx,
+            sounds: sound_tx,
             starfield_on,
             cues: SoundCue::default(),
             seen,
@@ -193,6 +192,7 @@ impl PhysicsThread {
             shared,
             commands,
             saves,
+            sounds,
             handle: Some(handle),
         })
     }
@@ -229,6 +229,15 @@ impl PhysicsThread {
         latest
     }
 
+    /// Every sound cue published since the last call, merged (empty if nothing happened).
+    pub fn take_sound_cues(&self) -> SoundCue {
+        let mut cues = SoundCue::default();
+        while let Ok(cue) = self.sounds.try_recv() {
+            cues.merge(cue);
+        }
+        cues
+    }
+
     /// Stops the thread and waits for it. Returns `false` if the thread had panicked.
     pub fn stop(mut self) -> bool {
         self.shutdown()
@@ -261,9 +270,10 @@ struct Worker {
     shared: Shared,
     inbox: Receiver<Cmd>,
     saves: Sender<HighScores>,
+    sounds: Sender<SoundCue>,
     /// Settings that survive a `NewGame`: whether the starfield should exist.
     starfield_on: bool,
-    /// Sound cues of the current batch of steps, waiting for the next publish.
+    /// Sound cues of the current batch of steps, sent with the next publish.
     cues: SoundCue,
     /// The counts the last diff was made from ([`step`](Worker::step) turns changes into cues).
     seen: Counts,
@@ -387,15 +397,20 @@ impl Worker {
 
     /// Builds the snapshot outside the lock, then holds the write lock only for the swap.
     fn publish(&mut self) {
-        let mut next = Snapshot::of(&self.game, self.tick);
-        next.sound = self.cues;
-        self.cues = SoundCue::default();
-        let mut slot = self
-            .shared
-            .snapshot
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = next;
+        let cues = std::mem::take(&mut self.cues);
+        if !cues.is_empty() {
+            let _ = self.sounds.send(cues); // the GUI may already be gone: nobody to hear it
+        }
+        let next = Snapshot::of(&self.game, self.tick);
+        let old = {
+            let mut slot = self
+                .shared
+                .snapshot
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            std::mem::replace(&mut *slot, next)
+        };
+        drop(old); // freeing the old frame's buffers happens after the lock is released
     }
 }
 
@@ -586,14 +601,31 @@ mod tests {
         physics.send(Cmd::Input(Action::Thrust, false));
         assert!(eventually(|| !physics.snapshot().thrusting));
 
+        let _ = physics.take_sound_cues();
         physics.send(Cmd::Input(Action::Fire, true));
         physics.send(Cmd::Input(Action::Fire, false));
-        // A cue lives for one publish; poll until that publish is seen.
-        let fired = (0..200).any(|_| {
-            let fired = physics.snapshot().sound.fired;
-            thread::sleep(Duration::from_millis(2));
-            fired
-        });
-        assert!(fired, "no publish carried the fire cue");
+        assert!(
+            eventually(|| physics.take_sound_cues().fired),
+            "no fire cue arrived"
+        );
+    }
+
+    #[test]
+    fn a_cue_survives_many_publishes_before_the_gui_looks() {
+        let physics = PhysicsThread::spawn(GameState::new(42)).unwrap_or_else(|e| panic!("{e}"));
+        let _ = physics.take_sound_cues();
+        physics.send(Cmd::Input(Action::Fire, true));
+        physics.send(Cmd::Input(Action::Fire, false));
+        // A slow GUI frame: dozens of snapshots replace the one the shot happened in.
+        let start = physics.snapshot().tick;
+        assert!(eventually(|| physics.snapshot().tick >= start + 30));
+        assert!(
+            physics.take_sound_cues().fired,
+            "the shot's cue was dropped"
+        );
+        assert!(
+            physics.take_sound_cues().is_empty(),
+            "a cue is delivered once"
+        );
     }
 }
