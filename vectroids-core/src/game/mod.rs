@@ -23,7 +23,8 @@ use crate::{
 };
 
 pub use flow::{
-    EXTRA_LIFE_EVERY, MAX_WAVE_ASTEROIDS, SCENE_CYCLE, WAVE_CLEAR_DELAY, wave_asteroid_count,
+    EXTRA_LIFE_EVERY, MAX_WAVE_ASTEROIDS, WAVE_CLEAR_DELAY, WAVE_DURATION, rocks_split,
+    wave_asteroid_count, wave_speed,
 };
 pub use saucers::{SMALL_SAUCER_SCORE, saucer_interval};
 
@@ -111,7 +112,9 @@ pub struct GameState {
     pub next_extra_life: u32,
     /// Current wave number, starting at 1.
     pub wave: u32,
-    /// Seconds until the next wave appears, once the current one is cleared.
+    /// Seconds left before the next wave starts (each wave lasts [`WAVE_DURATION`]).
+    pub wave_time: f32,
+    /// Seconds until the next batch of rocks appears, once the screen is cleared.
     pub next_wave_in: Option<f32>,
     /// Visual-only dots (sparks, dust, exhaust).
     pub particles: Vec<Particle>,
@@ -156,6 +159,7 @@ impl GameState {
             lives: START_LIVES,
             next_extra_life: EXTRA_LIFE_EVERY,
             wave: 1,
+            wave_time: WAVE_DURATION,
             next_wave_in: None,
             particles: Vec::new(),
             debris: Vec::new(),

@@ -31,6 +31,13 @@ pub fn lives_line(lives: u32) -> String {
     )
 }
 
+/// The wave and the time left in it, e.g. `WAVE 2 · 0:07`.
+#[must_use]
+pub fn wave_line(wave: u32, seconds_left: f32) -> String {
+    let secs = seconds_left.max(0.0).ceil() as u32;
+    format!("WAVE {wave} · {}:{:02}", secs / 60, secs % 60)
+}
+
 /// The high-score table as ranked rows (best first), or the empty-table hint.
 #[must_use]
 pub fn high_score_rows(scores: &HighScores) -> Vec<String> {
@@ -89,7 +96,7 @@ pub fn Hud(snapshot: ReadSignal<Snapshot>, fps: ReadSignal<u32>, show_fps: bool)
     rsx! {
         div { class: "hud",
             span { class: "lives", "{lives_line(snapshot.lives)}" }
-            span { class: "wave", "WAVE {snapshot.wave}" }
+            span { class: "wave", "{wave_line(snapshot.wave, snapshot.wave_time)}" }
             if show_fps {
                 span { class: "fps", "{fps()} FPS" }
             }
@@ -284,6 +291,13 @@ mod tests {
     fn lives_collapse_to_a_capped_icon_count() {
         assert_eq!(lives_line(3), "▲▲▲ ×3");
         assert_eq!(lives_line(20), "▲▲▲▲▲▲▲▲ ×20");
+    }
+
+    #[test]
+    fn the_wave_line_counts_down_in_minutes_and_seconds() {
+        assert_eq!(wave_line(1, 60.0), "WAVE 1 · 1:00");
+        assert_eq!(wave_line(2, 6.2), "WAVE 2 · 0:07");
+        assert_eq!(wave_line(3, -1.0), "WAVE 3 · 0:00");
     }
 
     #[test]

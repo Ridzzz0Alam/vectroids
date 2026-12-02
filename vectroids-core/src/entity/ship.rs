@@ -10,13 +10,16 @@ use crate::{
 };
 
 /// Turn rate in radians per second.
-pub const ROTATE_SPEED: f32 = 4.5;
+pub const ROTATE_SPEED: f32 = 5.5;
 /// Engine acceleration in world units per second².
-pub const THRUST_ACCEL: f32 = 60.0;
+pub const THRUST_ACCEL: f32 = 110.0;
 /// Fraction of speed kept per 1/60 s (applied as `DRAG.powf(dt * 60)`).
 pub const DRAG: f32 = 0.99;
+/// Fraction of speed kept per 1/60 s while the engine is off: the ship brakes to a stop
+/// within about half a second instead of drifting.
+pub const BRAKE: f32 = 0.9;
 /// Maximum speed in world units per second.
-pub const MAX_SPEED: f32 = 60.0;
+pub const MAX_SPEED: f32 = 90.0;
 /// Drawn size (and collision radius) of the ship in world units.
 pub const SHIP_SIZE: f32 = 3.0;
 /// Minimum time between two shots, in seconds.
@@ -91,7 +94,8 @@ impl Ship {
         if self.thrusting {
             self.vel += self.facing() * (THRUST_ACCEL * dt);
         }
-        self.vel = self.vel * DRAG.powf(dt * 60.0);
+        let keep = if self.thrusting { DRAG } else { BRAKE };
+        self.vel = self.vel * keep.powf(dt * 60.0);
         let speed = self.vel.length();
         if speed > MAX_SPEED {
             self.vel = self.vel * (MAX_SPEED / speed);
@@ -200,14 +204,22 @@ mod tests {
     }
 
     #[test]
-    fn drag_slows_a_coasting_ship() {
+    fn the_brakes_slow_a_coasting_ship() {
         let mut ship = Ship::new(centre());
         ship.vel = Vec2::new(30.0, 0.0);
-        run(&mut ship, &InputState::new(), 1.0, DT);
+        run(&mut ship, &InputState::new(), 0.25, DT);
 
-        let expected = 30.0 * DRAG.powf(60.0);
+        let expected = 30.0 * BRAKE.powf(15.0);
         assert!((ship.vel.x - expected).abs() < 0.05, "{:?}", ship.vel);
         assert!(!ship.thrusting);
+    }
+
+    #[test]
+    fn letting_go_of_thrust_stops_the_ship_within_half_a_second() {
+        let mut ship = Ship::new(centre());
+        ship.vel = Vec2::new(MAX_SPEED, 0.0);
+        run(&mut ship, &InputState::new(), 0.5, DT);
+        assert!(ship.vel.length() < 0.05 * MAX_SPEED, "{:?}", ship.vel);
     }
 
     #[test]

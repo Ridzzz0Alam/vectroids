@@ -4,7 +4,7 @@ use super::Entity;
 use crate::math::{Local, Transform, Vec2, World, wrap};
 
 /// Bullet speed relative to the shooter, in world units per second.
-pub const BULLET_SPEED: f32 = 90.0;
+pub const BULLET_SPEED: f32 = 120.0;
 /// How long a bullet lives, in seconds.
 pub const BULLET_TTL: f32 = 1.1;
 /// Collision radius of a bullet.

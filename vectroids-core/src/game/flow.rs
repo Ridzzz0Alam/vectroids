@@ -20,8 +20,8 @@ const FIRST_WAVE_ASTEROIDS: usize = 4;
 pub const MAX_WAVE_ASTEROIDS: usize = 11;
 /// Seconds between clearing a wave and the next one appearing.
 pub const WAVE_CLEAR_DELAY: f32 = 2.0;
-/// Seconds the title and high-score screens each stay up before attract mode switches.
-pub const SCENE_CYCLE: f32 = 8.0;
+/// Seconds each wave lasts before the next one starts.
+pub const WAVE_DURATION: f32 = 60.0;
 
 /// Large asteroids that wave `wave` (1-based) starts with: 4, 5, 6, … capped at 11.
 pub fn wave_asteroid_count(wave: u32) -> usize {
@@ -31,10 +31,29 @@ pub fn wave_asteroid_count(wave: u32) -> usize {
         .min(MAX_WAVE_ASTEROIDS)
 }
 
+/// Speed multiplier for a wave's rocks: slow in wave 1, full speed by wave 3, then
+/// 5 % faster per wave up to 1.3×.
+pub fn wave_speed(wave: u32) -> f32 {
+    match wave {
+        0 | 1 => 0.55,
+        2 => 0.8,
+        n => (1.0 + 0.05 * (n - 3) as f32).min(1.3),
+    }
+}
+
+/// Whether shot rocks break into smaller pieces: not in the easy first wave, always after.
+pub fn rocks_split(wave: u32) -> bool {
+    wave >= 2
+}
+
 /// The large asteroids for `wave`, spawned on the edges away from `avoid`.
 pub(super) fn wave_asteroids(rng: &mut Rng, wave: u32, avoid: Vec2<World>) -> Vec<Asteroid> {
     (0..wave_asteroid_count(wave))
-        .map(|_| Asteroid::spawn(rng, AsteroidSize::Large, avoid))
+        .map(|_| {
+            let mut rock = Asteroid::spawn(rng, AsteroidSize::Large, avoid);
+            rock.vel = rock.vel * wave_speed(wave);
+            rock
+        })
         .collect()
 }
 
@@ -76,7 +95,15 @@ pub(super) fn lose_ship(state: &mut GameState) {
 /// Once every rock and the saucer are gone, waits [`WAVE_CLEAR_DELAY`] and then spawns the next wave.
 pub(super) fn check_wave(state: &mut GameState, dt: f32, _input: &InputState) {
     let in_game = matches!(state.scene, Scene::Playing | Scene::LifeLost { .. });
-    if !in_game || !state.asteroids.is_empty() || state.saucer.is_some() {
+    if !in_game {
+        return;
+    }
+    state.wave_time -= dt;
+    if state.wave_time <= 0.0 {
+        state.wave = state.wave.saturating_add(1);
+        state.wave_time = WAVE_DURATION;
+    }
+    if !state.asteroids.is_empty() || state.saucer.is_some() {
         return;
     }
     let left = state.next_wave_in.map_or(WAVE_CLEAR_DELAY, |t| t - dt);
@@ -85,7 +112,6 @@ pub(super) fn check_wave(state: &mut GameState, dt: f32, _input: &InputState) {
         return;
     }
     state.next_wave_in = None;
-    state.wave = state.wave.saturating_add(1);
     let avoid = state.ship.map_or(spawn_point(), |s| s.pos);
     state.asteroids = wave_asteroids(&mut state.rng, state.wave, avoid);
 }
@@ -95,8 +121,6 @@ pub(super) fn update_scene(state: &mut GameState, dt: f32, input: &InputState) {
     let confirm = input.was_pressed(Action::Confirm);
     match state.scene {
         Scene::Title | Scene::HighScores if confirm => start_game(state),
-        Scene::Title if state.scene_time >= SCENE_CYCLE => state.set_scene(Scene::HighScores),
-        Scene::HighScores if state.scene_time >= SCENE_CYCLE => state.set_scene(Scene::Title),
         Scene::LifeLost { timer } => {
             let timer = (timer - dt).max(0.0);
             if timer <= 0.0 && spawn_area_clear(state) {
@@ -159,6 +183,7 @@ fn start_game(state: &mut GameState) {
     state.lives = START_LIVES;
     state.next_extra_life = EXTRA_LIFE_EVERY;
     state.wave = 1;
+    state.wave_time = WAVE_DURATION;
     state.next_wave_in = None;
     state.bullets.clear();
     state.saucer = None;
@@ -204,13 +229,35 @@ mod tests {
     }
 
     #[test]
-    fn attract_mode_alternates_title_and_high_scores() {
+    fn the_title_screen_stays_put_until_confirm() {
         let mut state = GameState::title(42);
         let mut idle = InputState::new();
-        run(&mut state, &mut idle, SCENE_CYCLE + 0.1);
-        assert_eq!(state.scene, Scene::HighScores);
-        run(&mut state, &mut idle, SCENE_CYCLE);
+        run(&mut state, &mut idle, 30.0);
         assert_eq!(state.scene, Scene::Title);
+    }
+
+    #[test]
+    fn the_high_score_table_stays_put_until_confirm() {
+        let mut state = GameState::title(42);
+        state.set_scene(Scene::HighScores);
+        let mut idle = InputState::new();
+        run(&mut state, &mut idle, 30.0);
+        assert_eq!(state.scene, Scene::HighScores);
+    }
+
+    #[test]
+    fn the_wave_advances_when_its_minute_is_up() {
+        let mut state = GameState::new(42);
+        state.ship = None;
+        state.scene = Scene::LifeLost {
+            timer: f32::INFINITY,
+        };
+        let mut idle = InputState::new();
+        run(&mut state, &mut idle, WAVE_DURATION - 1.0);
+        assert_eq!(state.wave, 1);
+        run(&mut state, &mut idle, 2.0);
+        assert_eq!(state.wave, 2);
+        assert!(state.wave_time > WAVE_DURATION - 1.5);
     }
 
     #[test]
@@ -246,6 +293,26 @@ mod tests {
     }
 
     #[test]
+    fn wave_one_rocks_are_slow_and_later_waves_speed_up_to_a_cap() {
+        assert!(wave_speed(1) < wave_speed(2));
+        assert!(wave_speed(2) < wave_speed(3));
+        assert_eq!(wave_speed(3), 1.0);
+        assert_eq!(wave_speed(50), 1.3);
+        let speed = |wave| {
+            let rocks = wave_asteroids(&mut Rng::new(42), wave, spawn_point());
+            rocks.iter().map(|r| r.vel.length()).sum::<f32>() / rocks.len() as f32
+        };
+        assert!(speed(1) < speed(3) * 0.6);
+    }
+
+    #[test]
+    fn rocks_only_split_from_wave_two_on() {
+        assert!(!rocks_split(1));
+        assert!(rocks_split(2));
+        assert!(rocks_split(9));
+    }
+
+    #[test]
     fn waves_grow_by_one_rock_and_cap_at_eleven() {
         let counts: Vec<usize> = (1..=9).map(wave_asteroid_count).collect();
         assert_eq!(counts, [4, 5, 6, 7, 8, 9, 10, 11, 11]);
@@ -253,19 +320,29 @@ mod tests {
     }
 
     #[test]
-    fn clearing_a_wave_spawns_the_next_one_after_the_delay() {
+    fn clearing_the_rocks_early_brings_a_fresh_batch_of_the_same_wave() {
         let mut state = GameState::new(42);
         state.asteroids.clear();
         let mut idle = InputState::new();
 
         run(&mut state, &mut idle, WAVE_CLEAR_DELAY - 0.1);
         assert!(state.asteroids.is_empty());
-        assert_eq!(state.wave, 1);
 
         run(&mut state, &mut idle, 0.2);
+        assert_eq!(state.wave, 1);
+        assert_eq!(state.asteroids.len(), 4);
+        assert_eq!(state.next_wave_in, None);
+    }
+
+    #[test]
+    fn a_batch_after_the_minute_uses_the_next_wave() {
+        let mut state = GameState::new(42);
+        state.asteroids.clear();
+        state.wave_time = 0.5;
+        let mut idle = InputState::new();
+        run(&mut state, &mut idle, WAVE_CLEAR_DELAY + 0.1);
         assert_eq!(state.wave, 2);
         assert_eq!(state.asteroids.len(), 5);
-        assert_eq!(state.next_wave_in, None);
     }
 
     #[test]

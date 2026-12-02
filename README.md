@@ -79,9 +79,15 @@ keyboard straight back to the game.
 
 ## What you play
 
-- Rocks spawn on the edges, drift and tumble; large rocks split into two medium,
-  medium into two small, small vanish — scoring **20 / 50 / 100**.
-- Clearing a wave summons a bigger one (starts at 4, caps at 11 large rocks).
+- Rocks spawn on the edges, drift and tumble. **Wave 1** is a warm-up: slow rocks that
+  vanish when shot. From **wave 2** on, large rocks split into two medium, medium into
+  two small, small vanish — scoring **20 / 50 / 100**.
+- Each wave lasts **one minute** (the HUD counts it down). Clear the rocks early and a
+  fresh batch of the same wave arrives; when the minute is up the next wave starts —
+  more rocks (4, then 5, … capped at 11) and faster ones (full speed by wave 3, then
+  5 % per wave up to 1.3×).
+- The ship **brakes on its own** when you let go of thrust, so it stops instead of
+  drifting; the title screen stays put until you press Enter.
 - A flying **saucer** crosses the screen and shoots at you: the large one fires randomly,
   the small one *aims* — it appears once you reach 10,000 points. 200 / 1000 points to
   shoot it down.
@@ -185,6 +191,6 @@ vectroids-gui/             Dioxus desktop front-end
   never a failure.
 - Randomness is a tiny deterministic xorshift (`math/rng.rs`), so every test can pin a
   seed; the games themselves seed from the clock, core never reads it.
-- 315 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
+- 323 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
   unit mixing, both `macro_rules!` failure cases, and file-level tests using real
   temporary files.

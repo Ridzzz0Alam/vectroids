@@ -104,6 +104,8 @@ pub struct Snapshot {
     pub lives: u32,
     /// Current wave.
     pub wave: u32,
+    /// Seconds left before the next wave starts.
+    pub wave_time: f32,
     /// The high-score table, for the table screen.
     pub high_scores: HighScores,
     /// Physics steps run so far: changes whenever the snapshot is replaced.
@@ -131,6 +133,7 @@ impl Snapshot {
             high_score: game.high_score(),
             lives: game.lives,
             wave: game.wave,
+            wave_time: game.wave_time,
             high_scores: game.high_scores.clone(),
             tick,
             difficulty: game.difficulty,

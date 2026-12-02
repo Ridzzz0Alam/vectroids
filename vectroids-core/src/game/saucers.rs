@@ -247,6 +247,7 @@ mod tests {
     #[test]
     fn a_rock_destroys_a_saucer_and_breaks_without_scoring() {
         let mut state = with_saucer(SaucerKind::Large, 30.0, 30.0);
+        state.wave = 2;
         state.asteroids.push(rock(32.0, 30.0, AsteroidSize::Large));
         state.step(DT, &InputState::new());
 
@@ -273,16 +274,16 @@ mod tests {
     }
 
     #[test]
-    fn the_next_wave_waits_for_the_saucer_to_go() {
+    fn the_next_batch_of_rocks_waits_for_the_saucer_to_go() {
         let mut state = with_saucer(SaucerKind::Large, 10.0, 10.0);
         state.ship = None;
         state.next_wave_in = None;
         let mut idle = InputState::new();
         run(&mut state, &mut idle, 3.0);
-        assert_eq!(state.wave, 1, "a saucer is still flying");
+        assert!(state.asteroids.is_empty(), "a saucer is still flying");
 
         state.saucer = None;
         run(&mut state, &mut idle, 2.5);
-        assert_eq!(state.wave, 2);
+        assert!(!state.asteroids.is_empty());
     }
 }
