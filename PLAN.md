@@ -369,6 +369,24 @@ Config file format: simple `key = value` lines (`difficulty = 2`, `starfield = t
 
 ---
 
+## 7b. Next session — user requests (2026-12-02, not started)
+Only the GUI (`vectroids-gui`) matters to the user now; core changes still reach the TUI.
+- [ ] **S = go back.** Pressing `S` (and `↓`) should move the ship backwards (reverse thrust,
+  opposite to the nose). Needs a new `Action` (e.g. `Reverse`) in core `input.rs`, handling in
+  `Ship::update` (brake rule must treat reverse like thrust), GUI `keys.rs` binding
+  (`KeyS`/`ArrowDown`), TUI key too if cheap, tests, README controls table.
+- [ ] **Wave 2 easier.** Currently 5 large rocks at 0.8× speed that split fully. Ideas: 0.6–0.65×
+  speed, large rocks split into mediums but mediums don't split further (e.g. `rocks_split` →
+  a per-wave "smallest size that splits"), or keep 4 rocks. `wave_speed` / `rocks_split` /
+  `wave_asteroid_count` in `game/flow.rs`. Ask the user how much easier if unclear.
+- [ ] **Title ("loading") screen still fluctuates** after the attract-mode cycling was removed
+  in `beff770`. Find the cause by running the GUI and looking before changing anything.
+  Suspects: the blinking "PRESS ENTER" (`BLINK_PERIOD`/`BLINK_ON` in `vectroids-gui/src/overlay.rs`),
+  the CSS glow/scanline/vignette in `vectroids-gui/assets/style.css`, the starfield twinkle, or the
+  background rocks re-rendering. Make sure the user is running a fresh build.
+
+---
+
 ## 8. Progress Log
 <!-- One line per finished task: YYYY-MM-DD | model | phase.task | note -->
 2026-12-02 | Kimi K3.1 | 1.2 | Implemented phantom-unit Vec2 maths and five focused unit tests; all checks pass.
@@ -430,3 +448,4 @@ Config file format: simple `key = value` lines (`difficulty = 2`, `starfield = t
 2026-12-02 | Claude Opus 5.5 | 11.1 (update) | README: exact (outline) collision and motion trails in "What you play" and the architecture notes, trails.rs in the layout, test count 296 → 315. Replays and two-player co-op dropped by the user.
 2026-12-02 | Claude Opus 5.5 | tuning (user request) | Faster ship (rotate 4.5→5.5 rad/s, thrust 60→110, max speed 60→90; bullets 90→120 so shots outrun the ship). Easier start: `wave_speed(wave)` (0.55× in wave 1, 0.8× in wave 2, 1.0× from wave 3, +5 %/wave up to 1.3×) and `rocks_split(wave)` (no splitting in wave 1) in flow.rs; `break_asteroids` checks it. Split tests now set `wave = 2`; 3 new tests; README updated; all checks pass (318). GUI is the only front-end the user needs now.
 2026-12-02 | Claude Opus 5.5 | tuning (user request) | (1) Title no longer flips to the high-score table every 8 s (attract cycling removed, `SCENE_CYCLE` gone); both screens wait for Enter. (2) Timed waves: `WAVE_DURATION = 60 s`, `GameState.wave_time` counts down in `check_wave`; at zero the wave number goes up; a cleared screen refills with the *current* wave's batch after the delay. GUI HUD shows `WAVE n · m:ss` (`overlay::wave_line`, `Snapshot.wave_time`); the TUI HUD is unchanged. (3) Ship auto-brake: `BRAKE = 0.9` per 1/60 s when not thrusting (stops in ~0.5 s), `DRAG` only while thrusting. Tests updated for the new rules + 6 new; all checks pass (323).
+2026-12-02 | Claude Opus 5.5 | notes | Recorded the user's three requests for next session in §7b (S = reverse, easier wave 2, title screen still fluctuating). No code changes.
