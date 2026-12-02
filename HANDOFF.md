@@ -1,12 +1,14 @@
-# HANDOFF — session notes (2026-12-02, updated after 9.2/9.3 by GLM)
+# HANDOFF — session notes (2026-12-02, updated after 10.1 by Claude)
 
 Quick "where are we" for the next session (any agent). The source of truth is still
 **PLAN.md**: checkboxes plus the per-task Progress Log at the bottom.
 
 ## Status
-- **40 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
+- **41 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
   Phase 9 (physics thread) is complete: 9.1 (gui, Claude) + 9.2 (the TUI runs the same
-  model, GLM) + 9.3 (gui file tests, GLM). Phases 10 (Dioxus GUI) and 11 (hand-in) remain.
+  model, GLM) + 9.3 (gui file tests, GLM). Phase 10 started: **10.1 done** (Dioxus SVG view,
+  `cargo run -p vectroids-gui --release` shows the attract screen; no keyboard until 10.3).
+  Phase 11 (hand-in) remains.
 - Verified at handoff time: build, test (**196 core + 6 gameplay + 6 settings + 36 TUI + 10 doc tests = 254 passing**), clippy `-D warnings`, `cargo fmt`, and
   `cargo doc --no-deps` (now warning-free, enforced by `#![warn(missing_docs)]` in core).
 - Full game loop exists: title (attract) → play through waves → game over → initials →
@@ -28,18 +30,16 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 |---|---|---|
 | 1.2–1.6, 2.1 | Kimi | Maths, phantom units, RNG, TUI loop |
 | 2.2, 2.3, 3.1, 3.4, 3.6, 4.2, 4.4–4.6, 5.2, 5.3, 5.5, 5.6, 6.2, 7.1–7.3, 8.2 | GLM | Draw list, shapes, asteroids, gameplay tests, dust/sparks/flame flicker, shake + `shake_offset`, starfield, per-size theme, `hud.rs`, `screens.rs`, `config.rs`, `tests/settings.rs`, saucer explosion + red saucer bullets, README, rustdoc completeness |
-| 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3, 9.1 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs`, the GUI physics thread |
+| 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3, 9.1, 10.1 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs` + core `hud.rs`, the GUI physics thread, the Dioxus SVG view (`view.rs`, `main.rs`) |
 
 ## Next tasks
-- **Claude / Kimi ([Hard]):** **8.3 `glyphs!`** — the vector font (digits+A–Z as line
-  segments), used in both front-ends for score/title. Then 8.4's second half
-  (glyph existence tests).
-- **GLM ([Light]):** 8.4's first half is pre-staged: shapes.rs carries
-  `cfg(test)` copies of the pre-8.2 tables (`OLD_*`) — an equality test against the
-  macro output still needs writing.
-- Phase 7 (A1 polish) is complete; only the README GIF is a placeholder (human step).
-- A2 phases (8–11) as per PLAN; GLM may take the [Light] ones once their [Hard]
-  prerequisites land (8.1 `polygon!` comes first).
+- **GLM ([Light]):** 10.2 `style.css` (neon glow, scanlines, vignette); PLAN.md has notes
+  from 10.1 on where the `<filter>` goes and how to load the stylesheet.
+- **Claude / Kimi ([Hard]):** 10.3 keyboard → `Cmd::Input` (root `div` with `tabindex`,
+  `onkeydown`/`onkeyup`, real key-ups, no timed-release fallback).
+- Then 10.4 (HTML HUD overlays, settings panel), optional 10.5 sound, Phase 11 hand-in.
+- Human: run the GUI (attract mode renders and moves smoothly; closing the window exits
+  cleanly) and the TUI (now on its own physics thread since 9.2); record the README GIF.
 
 ## Design decisions to know
 - `game/` is split: `mod.rs` (`GameState`, `Scene`, `step`, `SYSTEMS`), `world.rs`
@@ -97,9 +97,9 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 - `README.md` GIF is a placeholder.
 
 ## Warning
-Agents ran **in parallel several times and overwrote each other's files**
-(`entity/mod.rs`, `particles.rs` twice, a duplicated `Rgb::scaled` in `render.rs`).
-GLM repaired every collision and logged each one in PLAN.md. **Run one agent at a time**,
-read the tail of the PLAN.md Progress Log before starting, and ideally use a git repo
-(currently there is **no git repo** — plain folder). The repo is not committed; consider
-`git init` before starting A2.
+Agents ran **in parallel several times and overwrote each other's files** before git existed
+(`entity/mod.rs`, `particles.rs` twice, `shapes::SAUCER`). The project is now a git repo:
+`git@github.com:Ridzzz0Alam/vectroids.git`, branch `main`. Follow AGENTS.md "Git & authorship":
+the user is the **sole author** (no co-author trailers, no AI attribution), commit only when
+asked, **one task per commit**, and stage only that task's files (check `git status` against
+the Progress Log first). Still prefer one agent at a time.

@@ -1,1 +1,129 @@
-fn main() {}
+//! Vectroids desktop: a Dioxus window drawing the physics thread's snapshots as SVG (Phase 10).
+
+use std::{
+    rc::Rc,
+    sync::atomic::Ordering,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use dioxus::{
+    desktop::{Config, LogicalSize, WindowBuilder},
+    prelude::*,
+};
+use vectroids_core::{GameState, HighScores, config};
+use vectroids_gui::{physics_thread::PhysicsThread, view::Playfield};
+
+/// How often the render loop looks for a new snapshot (~60 Hz).
+const FRAME: Duration = Duration::from_micros(16_667);
+/// The high-score table, next to where the game is started (shared with the TUI).
+const SCORES_FILE: &str = "scores.txt";
+
+fn main() {
+    let window = WindowBuilder::new()
+        .with_title("Vectroids")
+        .with_inner_size(LogicalSize::new(1280.0, 800.0));
+    dioxus::LaunchBuilder::desktop()
+        .with_cfg(
+            Config::new()
+                .with_window(window)
+                .with_background_color((0, 0, 0, 255))
+                .with_menu(None),
+        )
+        .launch(App);
+}
+
+/// Starts the physics thread on the title screen with the saved scores and configured difficulty.
+/// Returns the thread plus any message worth showing (unreadable config or score file).
+fn start_physics() -> Result<(Physics, Option<String>), String> {
+    let mut game = GameState::title(clock_seed());
+    let (settings, config_error) = config::load(config::CONFIG_FILE);
+    game.difficulty = settings.difficulty;
+    let mut notices = Vec::new();
+    if let Some(err) = config_error {
+        notices.push(format!("config: {err}"));
+    }
+    match HighScores::load(SCORES_FILE) {
+        Ok(scores) => game.high_scores = scores,
+        Err(err) => notices.push(format!("{err}; starting a fresh table")),
+    }
+    let notice = (!notices.is_empty()).then(|| notices.join("  "));
+    PhysicsThread::spawn(game)
+        .map(|physics| (Physics(Rc::new(physics)), notice))
+        .map_err(|err| format!("could not start the physics thread: {err}"))
+}
+
+/// A different seed each run; the front-end may read the clock, the core may not.
+fn clock_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+}
+
+/// Shared handle to the physics thread, for component props (equal when it's the same thread).
+#[derive(Clone)]
+struct Physics(Rc<PhysicsThread>);
+
+impl PartialEq for Physics {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[component]
+fn App() -> Element {
+    let started = use_hook(start_physics);
+    match started {
+        Ok((physics, notice)) => rsx! { Game { physics, notice } },
+        Err(message) => rsx! {
+            div { style: "color: #ff6060; font-family: monospace; padding: 2em;", "{message}" }
+        },
+    }
+}
+
+/// The running game: polls the physics thread at ~60 Hz and redraws when a new snapshot arrives.
+#[component]
+fn Game(physics: Physics, notice: Option<String>) -> Element {
+    let initial = physics.0.snapshot().clone();
+    let mut frame = use_signal(|| initial);
+    let mut notice = use_signal(|| notice);
+
+    let poller = physics.0.clone();
+    use_future(move || {
+        let physics = poller.clone();
+        async move {
+            loop {
+                tokio::time::sleep(FRAME).await;
+                if let Some(scores) = physics.take_scores_to_save()
+                    && let Err(err) = scores.save(SCORES_FILE)
+                {
+                    notice.set(Some(format!("could not save scores: {err}")));
+                }
+                // Copy out under the read lock, then let go of it before touching the UI.
+                let latest = {
+                    let snapshot = physics.snapshot();
+                    (snapshot.tick != frame.peek().tick).then(|| snapshot.clone())
+                };
+                if let Some(latest) = latest {
+                    frame.set(latest);
+                }
+            }
+        }
+    });
+
+    // Stop stepping as soon as the window goes away; the last `Rc` joins the thread on drop.
+    let stopper = physics.0.clone();
+    use_drop(move || stopper.shared().running.store(false, Ordering::Release));
+
+    rsx! {
+        div {
+            style: "position: fixed; inset: 0; background: black; overflow: hidden;",
+            Playfield { snapshot: frame }
+            if let Some(text) = notice() {
+                div {
+                    style: "position: absolute; left: 1em; bottom: 1em; color: #ffd060; font-family: monospace;",
+                    "{text}"
+                }
+            }
+        }
+    }
+}
