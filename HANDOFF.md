@@ -4,11 +4,10 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 **PLAN.md**: checkboxes plus the per-task Progress Log at the bottom.
 
 ## Status
-- **45 of 47 tasks done. Phases 1–7 are complete (A1 is done!)**; Phases 8.1–8.4 (macro_rules!, vector font) are all done;
-  Phase 9 (physics thread) is complete. **Phase 10 is complete**: 10.1 (Dioxus SVG view),
-  10.2 (neon CRT style), 10.3 (keyboard), 10.4 (HTML HUD + scene screens + settings panel),
-  10.5 (rodio sound) are all done. **Only Phase 11 (hand-in) remains:** 11.1 README update,
-  11.2 final A2 review.
+- **46 of 47 tasks done. Phases 1–10 are complete (A1 and A2 code are done!)** — 11.1
+  (README update: architecture diagram, 7-technique table, GIF/screenshot slots) finished.
+  **Only 11.2 remains** ([Hard]) — the final A2 review: no deadlocks, no lock held during
+  `step`, GUI never blocks on physics, clean shutdown; plus the human jobs below.
 - Verified at handoff time: build, test (**296 passing: 196 core + 6 gameplay + 6 settings + 37 GUI + 2 GUI-file + 39 TUI + 10 doc tests**), clippy `-D warnings`, `cargo fmt`,
   and `cargo doc --no-deps` (warning-free, enforced by `#![warn(missing_docs)]` in core).
 - Full game loop exists: title (attract) → play through waves → game over → initials →
@@ -31,11 +30,20 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 | 1.2–1.6, 2.1 | Kimi | Maths, phantom units, RNG, TUI loop |
 | 2.2, 2.3, 3.1, 3.4, 3.6, 4.2, 4.4–4.6, 5.2, 5.3, 5.5, 5.6, 6.2, 7.1–7.3, 8.2, 8.4, 9.2, 9.3 | GLM | Draw list, shapes, asteroids, gameplay tests, dust/sparks/flame flicker, shake + `shake_offset`, starfield, per-size theme, `hud.rs`, `screens.rs`, `config.rs`, `tests/settings.rs`, saucer explosion + red saucer bullets, README, rustdoc completeness, macro-table tests, the TUI on the thread model |
 | 3.2, 3.3, 3.5, 4.1, 4.3, 5.1, 5.4, 6.1, 7.4, 8.1, 8.3, 9.1, 10.1, 10.3 | Claude | Input, ship/bullets, collision, particles/`effects.rs`, ship death, scenes/waves (the `game/` split), high scores + name entry, saucers + the FPS double-toggle fix, final A1 review, `polygon!`, `glyphs!` + `font.rs` + core `hud.rs`, the GUI physics thread, the Dioxus SVG view (`view.rs`, `main.rs`), GUI keyboard (`keys.rs`) |
-| 10.2, 10.4, 10.5 | GLM 5.3 (opencode) | Neon CRT `style.css` + `<defs>` glow filter, HTML HUD/scene screens/settings panel (`overlay.rs`), live settings cmds, `rodio` sound (`sound.rs` + synthesized WAVs, `SoundCue` diffing), A2 README rewrite |
+| 10.2, 10.4, 10.5, 11.1 | GLM 5.3 (opencode) | Neon CRT `style.css` + `<defs>` glow filter, HTML HUD/scene screens/settings panel (`overlay.rs`), live settings cmds, `rodio` sound (`sound.rs` + synthesized WAVs, `SoundCue` diffing), A2 README rewrite |
 
 ## Next tasks
-- **Claude / Kimi ([Hard]):** 11.2 final A2 review (no deadlocks, no lock held during
-  `step`, GUI never blocks on physics, clean shutdown) — the only task left, plus:
+- Only **11.2 final A2 review** remains ([Hard], Claude / Kimi): no deadlocks, no lock held
+  during `step`, GUI never blocks on physics, clean shutdown (thread joined on exit) — plus
+  a README/GIF skim with the user.
+- Human: run the GUI (`cargo run -p vectroids-gui --release`) and play **with keyboard OR the
+  settings panel** (gear ⚙ top-right: difficulty/glow/starfield SAVEs `vectroids.cfg`; NEW
+  GAME starts wave 1; after closing the panel, click the playfield once to get keyboard focus
+  back); check: attract screen + ENTER starts; neon glow/scanlines/vignette (glow is
+  switchable in the panel); HUD lives/wave; F shows FPS; sounds — laser, rock break, ship
+  crash, saucer warble, heartbeat speeding up as rocks drop, engine rumble while thrusting;
+  P pause; Esc/Q quits. Then the TUI checklist below; **record the two README media slots**
+  (TUI GIF + GUI screenshot) once 11.2 passes.
 - Human: run the GUI (`cargo run -p vectroids-gui --release`) and play **with keyboard OR the
   settings panel** (gear ⚙ top-right: difficulty/glow/starfield SAVEs `vectroids.cfg`; NEW
   GAME starts wave 1; after closing the panel, click the playfield once to get keyboard focus
@@ -43,6 +51,7 @@ Quick "where are we" for the next session (any agent). The source of truth is st
   switchable in the panel); HUD lives/wave; F shows FPS; sounds — laser, rock break, ship
   crash, saucer warble, heartbeat speeding up as rocks drop, engine rumble while thrusting;
   P pause; Esc/Q quits. Then the TUI checklist below; record the README GIF.
+
 ## Design decisions to know
 - `game/` is split: `mod.rs` (`GameState`, `Scene`, `step`, `SYSTEMS`), `world.rs`
   (movement, collisions), `flow.rs` (scenes, waves, lives, respawn, name entry),
