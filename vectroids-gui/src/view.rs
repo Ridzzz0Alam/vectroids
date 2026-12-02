@@ -6,7 +6,7 @@
 //! single `<g>` transform then flips the y-up Screen space into SVG's y-down space.
 
 use dioxus::prelude::*;
-use vectroids_core::{DrawCmd, Rgb, Screen, Vec2, Viewport, WORLD_H, WORLD_W};
+use vectroids_core::{DrawCmd, Rgb, Screen, Vec2, Viewport, WORLD_H, WORLD_W, theme};
 
 use crate::physics_thread::Snapshot;
 
@@ -14,6 +14,18 @@ use crate::physics_thread::Snapshot;
 const STROKE_WIDTH: f32 = 0.45;
 /// Radius of a point (stars, particles, bullets) in world units.
 const DOT_RADIUS: f32 = 0.4;
+/// Radius of a bullet (player or saucer): twice a star's, so shots don't vanish into the starfield.
+const BULLET_RADIUS: f32 = 0.8;
+
+/// How big to draw a dot of `color`: bullets stand out, stars and sparks stay small.
+#[must_use]
+pub fn dot_radius(color: Rgb) -> f32 {
+    if color == theme::BULLET || color == theme::SAUCER_BULLET {
+        BULLET_RADIUS
+    } else {
+        DOT_RADIUS
+    }
+}
 /// Gaussian blur of the neon-glow filter at each setting (see `assets/style.css`), in world units.
 const GLOW_BLUR_LOW: f32 = 0.4;
 const GLOW_BLUR_HIGH: f32 = 0.9;
@@ -162,7 +174,7 @@ fn shape_node(shape: &Shape) -> Element {
             circle {
                 cx: "{at.x:.2}",
                 cy: "{at.y:.2}",
-                r: "{DOT_RADIUS}",
+                r: "{dot_radius(*color)}",
                 fill: hex(*color),
                 stroke: "none",
             }
@@ -225,6 +237,14 @@ mod tests {
     use super::*;
 
     const RED: Rgb = Rgb::new(255, 0, 0);
+
+    #[test]
+    fn bullets_are_drawn_bigger_than_stars_and_sparks() {
+        assert!(dot_radius(theme::BULLET) > dot_radius(theme::STAR_NEAR));
+        assert_eq!(dot_radius(theme::SAUCER_BULLET), dot_radius(theme::BULLET));
+        assert_eq!(dot_radius(theme::STAR_FAR), DOT_RADIUS);
+        assert_eq!(dot_radius(theme::SPARK), DOT_RADIUS);
+    }
     const BLUE: Rgb = Rgb::new(0, 0, 255);
 
     fn w(x: f32, y: f32) -> Vec2<World> {

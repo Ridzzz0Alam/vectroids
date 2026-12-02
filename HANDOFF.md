@@ -7,8 +7,11 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 - **47 of 47 tasks done. All phases are complete (A1 and A2).** 11.2 (final A2 review, Claude)
   fixed: lost sound cues (now their own channel), the TUI holding the snapshot lock during
   terminal I/O, scores finished right before quitting, keyboard focus after the settings
-  panel, heartbeat bursts after a stall. Only the human jobs below remain.
-- Verified at handoff time: build, test (**298 passing: 196 core + 6 gameplay + 6 settings + 38 GUI + 2 GUI-file + 40 TUI + 10 doc tests**), clippy `-D warnings`, `cargo fmt`,
+  panel, heartbeat bursts after a stall. A live GUI run afterwards (Claude drove it; the user
+  confirmed sound) fixed: CSS never loading without `dx`, ~38 FPS render loop (now ~57),
+  HUD under the gear button, bullets too small to see (now r 0.8 vs stars 0.4).
+  Only the human jobs below remain.
+- Verified at handoff time: build, test (**299 passing: 196 core + 6 gameplay + 6 settings + 39 GUI + 2 GUI-file + 40 TUI + 10 doc tests**), clippy `-D warnings`, `cargo fmt`,
   and `cargo doc --no-deps` (warning-free, enforced by `#![warn(missing_docs)]` in core).
 - Full game loop exists: title (attract) → play through waves → game over → initials →
   high-score table (real, persisted in `scores.txt`) → attract cycle. A broken
@@ -34,7 +37,10 @@ Quick "where are we" for the next session (any agent). The source of truth is st
 
 ## Next tasks
 - No code tasks left. Optional: stretch goals (PLAN.md §6).
-- Human: run the GUI (`cargo run -p vectroids-gui --release`) and play **with keyboard OR the
+- GUI verified live on 2026-12-02 (title, play, fire, pause, FPS, panel, refocus, initials →
+  `scores.txt`, Esc/✕ exit; sound confirmed by the user). Remaining human jobs: the TUI
+  checklist below and **the two README media slots** (TUI GIF + GUI screenshot).
+- Reference checklist — run the GUI (`cargo run -p vectroids-gui --release`) and play **with keyboard OR the
   settings panel** (gear ⚙ top-right: difficulty/glow/starfield SAVEs `vectroids.cfg`; NEW
   GAME starts wave 1 and closes the panel; closing the panel hands the keyboard back to the game); check: attract screen + ENTER starts; neon glow/scanlines/vignette (glow is
   switchable in the panel); HUD lives/wave; F shows FPS; sounds — laser, rock break, ship
