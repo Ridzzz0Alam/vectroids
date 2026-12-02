@@ -1,0 +1,3 @@
+[workspace]
+members = ["vectroids-core", "vectroids-tui", "vectroids-gui"]
+resolver = "3"
