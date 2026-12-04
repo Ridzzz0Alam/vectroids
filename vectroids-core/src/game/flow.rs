@@ -36,14 +36,19 @@ pub fn wave_asteroid_count(wave: u32) -> usize {
 pub fn wave_speed(wave: u32) -> f32 {
     match wave {
         0 | 1 => 0.55,
-        2 => 0.8,
+        2 => 0.65,
         n => (1.0 + 0.05 * (n - 3) as f32).min(1.3),
     }
 }
 
-/// Whether shot rocks break into smaller pieces: not in the easy first wave, always after.
-pub fn rocks_split(wave: u32) -> bool {
-    wave >= 2
+/// Whether a shot rock of `size` breaks into smaller pieces in `wave`: never in wave 1,
+/// only large rocks in wave 2 (mediums just vanish), every size from wave 3 on.
+pub fn rocks_split(wave: u32, size: AsteroidSize) -> bool {
+    match wave {
+        0 | 1 => false,
+        2 => size == AsteroidSize::Large,
+        _ => true,
+    }
 }
 
 /// The large asteroids for `wave`, spawned on the edges away from `avoid`.
@@ -306,10 +311,15 @@ mod tests {
     }
 
     #[test]
-    fn rocks_only_split_from_wave_two_on() {
-        assert!(!rocks_split(1));
-        assert!(rocks_split(2));
-        assert!(rocks_split(9));
+    fn rocks_split_more_as_the_waves_go_on() {
+        use AsteroidSize::{Large, Medium, Small};
+        assert!(!rocks_split(1, Large) && !rocks_split(1, Medium));
+        assert!(rocks_split(2, Large));
+        assert!(!rocks_split(2, Medium), "wave 2 mediums just vanish");
+        assert!(rocks_split(3, Large) && rocks_split(3, Medium));
+        assert!(rocks_split(9, Medium));
+        // Small rocks never have pieces to split into; `Asteroid::split` returns None.
+        assert!(rocks_split(9, Small));
     }
 
     #[test]

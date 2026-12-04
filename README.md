@@ -81,8 +81,9 @@ keyboard straight back to the game.
 ## What you play
 
 - Rocks spawn on the edges, drift and tumble. **Wave 1** is a warm-up: slow rocks that
-  vanish when shot. From **wave 2** on, large rocks split into two medium, medium into
-  two small, small vanish — scoring **20 / 50 / 100**.
+  vanish when shot. **Wave 2** eases you in: large rocks split into two medium, which
+  vanish. From **wave 3** on, large split into two medium, medium into two small, small
+  vanish — scoring **20 / 50 / 100**.
 - Each wave lasts **one minute** (the HUD counts it down). Clear the rocks early and a
   fresh batch of the same wave arrives; when the minute is up the next wave starts —
   more rocks (4, then 5, … capped at 11) and faster ones (full speed by wave 3, then

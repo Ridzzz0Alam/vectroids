@@ -31,10 +31,10 @@ fn centre() -> Vec2<World> {
 
 /// A world with no ship (and hence no respawn interference inside one step), one
 /// motionless rock `ROCK_GAP` above the centre, and a player bullet parked inside it.
-/// Set in wave 2, the first wave whose rocks split.
+/// Set in wave 3, the first wave where rocks of every size split.
 fn with_pending_shot(size: AsteroidSize) -> GameState {
     let mut state = GameState::new(42);
-    state.wave = 2;
+    state.wave = 3;
     state.ship = None;
     state.asteroids.clear();
     let at = centre() + Vec2::new(0.0, ROCK_GAP);

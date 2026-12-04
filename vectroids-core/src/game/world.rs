@@ -71,8 +71,8 @@ pub(super) fn handle_collisions(state: &mut GameState, _dt: f32, _input: &InputS
     break_asteroids(state, broken);
 }
 
-/// Replaces the rocks at `indices` with their split pieces (small rocks, and every rock in
-/// wave 1, just vanish).
+/// Replaces the rocks at `indices` with their split pieces (small rocks, and rocks the wave
+/// doesn't split — see [`flow::rocks_split`] — just vanish).
 pub(super) fn break_asteroids(state: &mut GameState, indices: Vec<usize>) {
     let mut pieces = Vec::new();
     for &i in &indices {
@@ -83,7 +83,7 @@ pub(super) fn break_asteroids(state: &mut GameState, indices: Vec<usize>) {
             pos: rock.pos,
             size: rock.size,
         });
-        if flow::rocks_split(state.wave)
+        if flow::rocks_split(state.wave, rock.size)
             && let Some(pair) = rock.split(&mut state.rng)
         {
             pieces.extend(pair);
@@ -251,6 +251,26 @@ mod tests {
                 .all(|a| a.size == AsteroidSize::Medium)
         );
         assert!(state.bullets.is_empty(), "the bullet is used up");
+    }
+
+    #[test]
+    fn a_medium_rock_shot_in_wave_two_vanishes_but_splits_from_wave_three() {
+        let mut state = rock_ahead(AsteroidSize::Medium);
+        state.wave = 2;
+        fire_once(&mut state);
+        assert_eq!(state.score, 50);
+        assert!(state.asteroids.is_empty());
+
+        let mut state = rock_ahead(AsteroidSize::Medium);
+        state.wave = 3;
+        fire_once(&mut state);
+        assert_eq!(state.asteroids.len(), 2);
+        assert!(
+            state
+                .asteroids
+                .iter()
+                .all(|a| a.size == AsteroidSize::Small)
+        );
     }
 
     #[test]
