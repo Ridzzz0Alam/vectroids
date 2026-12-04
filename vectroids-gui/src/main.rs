@@ -17,9 +17,9 @@ use dioxus::{
 use vectroids_core::{Action, GameState, HighScores, Scene, config};
 use vectroids_gui::{
     keys::{HeldKeys, Key, QuitKey, quit_key},
+    menus::{ConfirmMainMenu, PauseItem, PauseMenu},
     overlay::{
-        GearButton, Hud, NameEntry, PanelChoice, PauseButton, PauseMenu, Screens, SettingsPanel,
-        config_text,
+        GearButton, Hud, NameEntry, PanelChoice, PauseButton, Screens, SettingsPanel, config_text,
     },
     physics_thread::{Cmd, PhysicsThread},
     sound,
@@ -195,11 +195,18 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
     let mut held = use_signal(HeldKeys::new);
     // The root element, so closing the settings panel can hand the keyboard back to the game.
     let mut root = use_signal(|| None::<Rc<MountedData>>);
-    let refocus = move || {
+    let focus_game = move || {
         if let Some(element) = root.peek().clone() {
             spawn(async move {
                 let _ = element.set_focus(true).await;
             });
+        }
+    };
+    // After the settings panel: back to the game, unless the pause menu (which focuses
+    // itself when it reappears) is what the panel was opened from.
+    let refocus = move || {
+        if frame.peek().scene != Scene::Paused {
+            focus_game();
         }
     };
     let on_down = physics.0.clone();
@@ -242,7 +249,7 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
     let new_game_sender = move |_| {
         let _ = on_new_game.send(Cmd::NewGame);
         panel_open.set(false); // straight into the new game, keyboard on the playfield
-        refocus();
+        focus_game();
     };
     let on_toggle = move |_| {
         panel_open.toggle();
@@ -255,26 +262,53 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
         refocus();
     };
 
-    // Pause menu (Esc / P during a game): every choice hands the keyboard back to the game.
-    let resume_physics = physics.0.clone();
-    let on_resume = move |_| {
-        let _ = resume_physics.send(Cmd::Pause);
-        refocus();
-    };
-    // The on-screen ⏸ / ▶ button does what Esc does, then gives the keyboard back.
+    // Pause menu (Esc / P during a game, arrows + Enter or the mouse). Leaving it hands the
+    // keyboard back to the game; SETTINGS and MAIN MENU swap it for the panel / the question.
+    let mut confirm_open = use_signal(|| false);
     let pause_physics = physics.0.clone();
+    let on_pause_choice = move |item: PauseItem| match item {
+        PauseItem::Resume => {
+            let _ = pause_physics.send(Cmd::Pause);
+            focus_game();
+        }
+        PauseItem::NewGame => {
+            let _ = pause_physics.send(Cmd::NewGame);
+            panel_open.set(false);
+            focus_game();
+        }
+        PauseItem::MainMenu => confirm_open.set(true),
+        PauseItem::Settings => panel_open.set(true),
+        PauseItem::Quit => dioxus::desktop::window().close(),
+    };
+    // "Your progress will be lost": YES goes to the title, NO back to the pause menu.
+    // On YES the question stays up until the title arrives (no flash of the pause menu).
+    let confirm_physics = physics.0.clone();
+    let on_confirm = move |yes: bool| {
+        if yes {
+            let _ = confirm_physics.send(Cmd::MainMenu);
+        } else {
+            confirm_open.set(false);
+        }
+    };
+    // Whenever the game stops being paused (resume, new game, main menu), the menus are gone:
+    // clear the question and give the keyboard back to the playfield.
+    let paused = use_memo(move || frame.read().scene == Scene::Paused);
+    use_effect(move || {
+        if !paused() {
+            confirm_open.set(false);
+            if !*panel_open.peek() {
+                focus_game();
+            }
+        }
+    });
+    // The on-screen ⏸ / ▶ button does what Esc does, then gives the keyboard back.
+    let click_physics = physics.0.clone();
     let on_pause_click = move |_| {
-        let _ = pause_physics.send(Cmd::Pause);
-        refocus();
-    };
-    let menu_new_game = physics.0.clone();
-    let on_menu_new_game = move |_| {
-        let _ = menu_new_game.send(Cmd::NewGame);
+        let _ = click_physics.send(Cmd::Pause);
+        confirm_open.set(false);
         panel_open.set(false);
-        refocus();
+        focus_game();
     };
-    let on_menu_settings = move |_| panel_open.set(true);
-    let on_menu_quit = move |_| dioxus::desktop::window().close();
 
     // New high score: the name box sends the checked name, then the table takes the keys.
     let name_physics = physics.0.clone();
@@ -334,13 +368,11 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
             Playfield { snapshot: frame, glow: glow() }
         }
         Screens { snapshot: frame, notice: notice() }
-        if scene == Scene::Paused {
-            PauseMenu {
-                on_resume,
-                on_new_game: on_menu_new_game,
-                on_settings: on_menu_settings,
-                on_quit: on_menu_quit,
-            }
+        // One menu at a time, so the one on screen owns the keyboard.
+        if scene == Scene::Paused && confirm_open() {
+            ConfirmMainMenu { on_answer: on_confirm }
+        } else if scene == Scene::Paused && !panel_open() {
+            PauseMenu { on_choose: on_pause_choice }
         }
         if matches!(scene, Scene::GameOver { enter_name: Some(_) }) {
             NameEntry { score, on_submit: on_name }

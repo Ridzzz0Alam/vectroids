@@ -336,3 +336,35 @@ svg.playfield > g {
 .notice {
     z-index: 2;
 }
+
+/* Keyboard cursor in menus and the settings panel (arrow keys move it, Enter chooses). */
+.menu-btn.selected {
+    color: var(--ui-accent);
+    border-color: var(--ui-accent);
+    background: rgba(0, 255, 255, 0.12);
+    box-shadow: 0 0 8px rgba(0, 255, 255, 0.35);
+}
+.menu-btn.danger.selected {
+    color: #ff6b6b;
+    border-color: #ff6b6b;
+    background: rgba(255, 80, 80, 0.1);
+    box-shadow: 0 0 8px rgba(255, 80, 80, 0.35);
+}
+.panel .group.focus {
+    color: var(--ui-accent);
+}
+.panel .group.focus::before {
+    content: "▶";
+    font-size: 10px;
+}
+.panel .choice.selected,
+.panel .close.selected {
+    color: var(--ui-accent);
+    border-color: var(--ui-accent);
+    box-shadow: 0 0 6px rgba(0, 255, 255, 0.35);
+}
+.nav-hint {
+    margin-top: 0.8em;
+    font-size: 11px;
+    text-align: center;
+}

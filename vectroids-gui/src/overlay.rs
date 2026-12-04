@@ -10,8 +10,29 @@ use vectroids_core::{
     score::{NAME_LEN, validate_name},
 };
 
+use crate::menus::{PanelCursor, PanelEffect, clamp_step, panel_event, panel_focus, panel_key};
 use crate::physics_thread::Snapshot;
 use crate::view::Glow;
+
+/// The difficulty buttons, left to right (← / → step through them).
+const DIFFICULTIES: [(Difficulty, &str); 3] = [
+    (Difficulty::Easy, "EASY"),
+    (Difficulty::Normal, "NORMAL"),
+    (Difficulty::Hard, "HARD"),
+];
+/// The glow buttons, left to right.
+const GLOWS: [(Glow, &str); 3] = [(Glow::Off, "OFF"), (Glow::Low, "LOW"), (Glow::High, "HIGH")];
+
+/// The entry `delta` steps from `current` in `options` (stopping at the ends).
+fn step_choice<T: Copy + PartialEq>(options: &[(T, &str)], current: T, delta: isize) -> T {
+    let index = options
+        .iter()
+        .position(|(value, _)| *value == current)
+        .unwrap_or(0);
+    options
+        .get(clamp_step(index, options.len(), delta))
+        .map_or(current, |(value, _)| *value)
+}
 
 /// Seconds between "PRESS ENTER" flashes, and how long each stays visible (as in the TUI).
 const BLINK_PERIOD: f32 = 1.2;
@@ -188,38 +209,6 @@ pub const TITLE_HELP: [&str; 3] = [
     "P / ESC : pause menu     F : FPS     Q : quit",
 ];
 
-/// The pause menu: resume, start over, open the settings or quit, by mouse or key.
-#[component]
-pub fn PauseMenu(
-    on_resume: Callback,
-    on_new_game: Callback,
-    on_settings: Callback,
-    on_quit: Callback,
-) -> Element {
-    rsx! {
-        div { class: "overlay",
-            div { class: "box menu",
-                div { class: "prompt", "PAUSED" }
-                div { class: "spacing" }
-                button { class: "menu-btn primary", onclick: move |_| on_resume.call(()),
-                    "RESUME"
-                    span { class: "key", "ESC / P" }
-                }
-                button { class: "menu-btn", onclick: move |_| on_new_game.call(()),
-                    "NEW GAME"
-                }
-                button { class: "menu-btn", onclick: move |_| on_settings.call(()),
-                    "SETTINGS"
-                }
-                button { class: "menu-btn danger", onclick: move |_| on_quit.call(()),
-                    "QUIT"
-                    span { class: "key", "Q" }
-                }
-            }
-        }
-    }
-}
-
 /// The new-high-score box: type a full name (up to [`NAME_LEN`] characters) and press Enter
 /// or SAVE. The name is checked here with core's `validate_name`, so a bad one is explained
 /// right away instead of being sent to the physics thread.
@@ -341,8 +330,9 @@ pub fn SettingsPanel(
     let mut picked_difficulty = use_signal(|| difficulty);
     let mut picked_glow = use_signal(|| glow);
     let mut picked_starfield = use_signal(|| starfield);
+    let mut cursor = use_signal(PanelCursor::default);
 
-    let save = move |_| {
+    let save = move || {
         let choice = (
             *picked_difficulty.peek(),
             *picked_glow.peek(),
@@ -351,39 +341,89 @@ pub fn SettingsPanel(
         // Writing `vectroids.cfg` stays on the caller's side (it also shows any error).
         on_apply.call(choice);
     };
+    // The keyboard cursor: the highlighted row gets `.focus`, the footer button `.selected`.
+    let row_class = move |row: usize| {
+        if cursor().row == row {
+            "group focus"
+        } else {
+            "group"
+        }
+    };
+    let foot_class = move |foot: usize, base: &'static str| {
+        let at = cursor();
+        match (at.row == 3 && at.foot == foot, base) {
+            (true, "close") => "close selected",
+            (true, _) => "choice selected",
+            (false, base) => base,
+        }
+    };
 
     rsx! {
-        div { class: "panel",
+        div {
+            class: "panel",
+            tabindex: "0",
+            style: "outline: none;",
+            onmounted: panel_focus,
+            onkeydown: move |event| {
+                let Some(key) = panel_event(&event) else { return };
+                let (next, effect) = panel_key(cursor(), key);
+                cursor.set(next);
+                match effect {
+                    PanelEffect::None => {}
+                    PanelEffect::Difficulty(delta) => {
+                        let now = picked_difficulty();
+                        picked_difficulty.set(step_choice(&DIFFICULTIES, now, delta));
+                    }
+                    PanelEffect::Glow(delta) => {
+                        picked_glow.set(step_choice(&GLOWS, picked_glow(), delta));
+                    }
+                    PanelEffect::ToggleStars => picked_starfield.toggle(),
+                    PanelEffect::Save => save(),
+                    PanelEffect::NewGame => on_new_game.call(()),
+                    PanelEffect::Close => on_close.call(()),
+                }
+            },
             div { class: "panel-head",
                 span { "SETTINGS" }
-                button { class: "close", title: "Close", onclick: move |_| on_close.call(()), "✕" }
+                button {
+                    class: foot_class(2, "close"),
+                    title: "Close (Esc)",
+                    tabindex: "-1",
+                    onclick: move |_| on_close.call(()),
+                    "✕"
+                }
             }
-            div { class: "group", "DIFFICULTY"
-                for difficulty in [(Difficulty::Easy, "EASY"), (Difficulty::Normal, "NORMAL"), (Difficulty::Hard, "HARD")] {
+            div { class: row_class(0), "DIFFICULTY"
+                for (value, label) in DIFFICULTIES {
                     button {
-                        class: if picked_difficulty() == difficulty.0 { "choice active" } else { "choice" },
-                        onclick: move |_| picked_difficulty.set(difficulty.0),
-                        {difficulty.1}
+                        class: if picked_difficulty() == value { "choice active" } else { "choice" },
+                        tabindex: "-1",
+                        onclick: move |_| {
+                            picked_difficulty.set(value);
+                            cursor.set(PanelCursor { row: 0, ..cursor() });
+                        },
+                        {label}
                     }
                 }
             }
-            div { class: "group", "GLOW"
-                for glow_choice in [Glow::Off, Glow::Low, Glow::High] {
+            div { class: row_class(1), "GLOW"
+                for (value, label) in GLOWS {
                     button {
-                        class: if picked_glow() == glow_choice { "choice active" } else { "choice" },
-                        onclick: move |_| picked_glow.set(glow_choice),
-                        {match glow_choice {
-                            Glow::Off => "OFF",
-                            Glow::Low => "LOW",
-                            Glow::High => "HIGH",
-                        }}
+                        class: if picked_glow() == value { "choice active" } else { "choice" },
+                        tabindex: "-1",
+                        onclick: move |_| {
+                            picked_glow.set(value);
+                            cursor.set(PanelCursor { row: 1, ..cursor() });
+                        },
+                        {label}
                     }
                 }
             }
-            div { class: "group", "STARFIELD"
+            div { class: row_class(2), "STARFIELD"
                 label { class: "toggle",
                     input {
                         r#type: "checkbox",
+                        tabindex: "-1",
                         checked: "{picked_starfield()}",
                         onchange: move |event| picked_starfield.set(event.checked()),
                     }
@@ -391,9 +431,20 @@ pub fn SettingsPanel(
                 }
             }
             div { class: "panel-foot",
-                button { class: "choice", onclick: save, "SAVE" }
-                button { class: "choice", onclick: move |_| on_new_game.call(()), "NEW GAME" }
+                button {
+                    class: foot_class(0, "choice"),
+                    tabindex: "-1",
+                    onclick: move |_| save(),
+                    "SAVE"
+                }
+                button {
+                    class: foot_class(1, "choice"),
+                    tabindex: "-1",
+                    onclick: move |_| on_new_game.call(()),
+                    "NEW GAME"
+                }
             }
+            div { class: "dim nav-hint", "↑ ↓ row   ← → change   ENTER select   ESC close" }
         }
     }
 }
@@ -498,6 +549,20 @@ mod tests {
         assert!(hud_visible(&Scene::Paused));
         assert!(hud_visible(&Scene::LifeLost { timer: 1.0 }));
         assert!(hud_visible(&Scene::GameOver { enter_name: None }));
+    }
+
+    #[test]
+    fn arrow_keys_step_through_settings_and_stop_at_the_ends() {
+        assert_eq!(
+            step_choice(&DIFFICULTIES, Difficulty::Easy, 1),
+            Difficulty::Normal
+        );
+        assert_eq!(
+            step_choice(&DIFFICULTIES, Difficulty::Hard, 1),
+            Difficulty::Hard
+        );
+        assert_eq!(step_choice(&GLOWS, Glow::Low, -1), Glow::Off);
+        assert_eq!(step_choice(&GLOWS, Glow::Off, -1), Glow::Off);
     }
 
     #[test]

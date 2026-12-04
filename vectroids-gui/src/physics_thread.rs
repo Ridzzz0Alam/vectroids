@@ -46,6 +46,9 @@ pub enum Cmd {
     Quit,
     /// Throw the current game away and start a fresh one (high scores and difficulty are kept).
     NewGame,
+    /// Abandon the current game (its score is not recorded) and go back to the title screen;
+    /// high scores, difficulty and the starfield setting are kept.
+    MainMenu,
     /// Apply a settings-panel difficulty to the running game (and to every later one).
     Difficulty(Difficulty),
     /// Show or hide the parallax starfield (applies immediately and after `NewGame`).
@@ -360,8 +363,13 @@ impl Worker {
                 self.input.release(Action::Pause);
             }
             Cmd::Quit => self.shared.running.store(false, Ordering::Release),
-            Cmd::NewGame => {
-                self.game = fresh_game(&mut self.game);
+            Cmd::NewGame | Cmd::MainMenu => {
+                let make = if matches!(cmd, Cmd::MainMenu) {
+                    GameState::title
+                } else {
+                    GameState::new
+                };
+                self.game = fresh_game(&mut self.game, make);
                 self.settings_apply_starfield();
                 self.seen = Counts::of(&self.game);
                 self.cues = SoundCue::default();
@@ -423,10 +431,11 @@ impl Worker {
     }
 }
 
-/// A new game in `Playing`, seeded from the old game's RNG, keeping its scores and difficulty.
-fn fresh_game(old: &mut GameState) -> GameState {
+/// A new game from `make` (`GameState::new` to play, `GameState::title` for the title screen),
+/// seeded from the old game's RNG, keeping its scores and difficulty.
+fn fresh_game(old: &mut GameState, make: fn(u64) -> GameState) -> GameState {
     let seed = u64::from(old.rng.next_u32()) << 32 | u64::from(old.rng.next_u32());
-    let mut game = GameState::new(seed);
+    let mut game = make(seed);
     game.high_scores = std::mem::take(&mut old.high_scores);
     game.difficulty = old.difficulty;
     game
@@ -545,6 +554,29 @@ mod tests {
         let snapshot = physics.snapshot();
         assert_eq!(snapshot.high_scores.best(), 5_000);
         assert_eq!(snapshot.scene, Scene::Playing);
+    }
+
+    #[test]
+    fn main_menu_abandons_the_game_for_the_title_but_keeps_scores_and_difficulty() {
+        let mut game = GameState::new(42);
+        game.score = 900;
+        game.wave = 3;
+        game.difficulty = Difficulty::Hard;
+        let _ = game.high_scores.insert("ANN", 5_000);
+        let physics = PhysicsThread::spawn(game).unwrap_or_else(|e| panic!("{e}"));
+
+        physics.send(Cmd::Pause);
+        physics.send(Cmd::MainMenu);
+        assert!(eventually(|| physics.snapshot().scene == Scene::Title));
+        let snapshot = physics.snapshot();
+        assert_eq!((snapshot.score, snapshot.wave), (0, 1));
+        assert_eq!(snapshot.high_scores.best(), 5_000);
+        assert_eq!(
+            snapshot.high_scores.entries().len(),
+            1,
+            "the abandoned game's score is not entered"
+        );
+        assert_eq!(snapshot.difficulty, Difficulty::Hard);
     }
 
     #[test]
