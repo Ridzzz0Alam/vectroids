@@ -295,6 +295,33 @@ pub fn GearButton(open: bool, on_toggle: Callback) -> Element {
     }
 }
 
+/// The on-screen pause button's icon and tooltip for this scene, or `None` where pausing
+/// makes no sense. Same rule as Esc: only a running or paused game (not while respawning).
+#[must_use]
+pub fn pause_button(scene: &Scene) -> Option<(&'static str, &'static str)> {
+    match scene {
+        Scene::Playing => Some(("⏸", "Pause (Esc / P)")),
+        Scene::Paused => Some(("▶", "Resume (Esc / P)")),
+        _ => None,
+    }
+}
+
+/// The clickable pause / resume button, left of the gear; hidden outside a game.
+#[component]
+pub fn PauseButton(scene: Scene, on_toggle: Callback) -> Element {
+    let Some((icon, tip)) = pause_button(&scene) else {
+        return rsx! {};
+    };
+    rsx! {
+        button {
+            class: if scene == Scene::Paused { "pause-btn open" } else { "pause-btn" },
+            title: tip,
+            onclick: move |_| on_toggle.call(()),
+            "{icon}"
+        }
+    }
+}
+
 /// What the panel sends when `SAVE` is clicked: the difficulty, the glow and the starfield.
 pub type PanelChoice = (Difficulty, Glow, bool);
 
@@ -471,5 +498,15 @@ mod tests {
         assert!(hud_visible(&Scene::Paused));
         assert!(hud_visible(&Scene::LifeLost { timer: 1.0 }));
         assert!(hud_visible(&Scene::GameOver { enter_name: None }));
+    }
+
+    #[test]
+    fn the_pause_button_shows_only_during_a_game_and_flips_to_resume() {
+        assert_eq!(pause_button(&Scene::Playing).map(|b| b.0), Some("⏸"));
+        assert_eq!(pause_button(&Scene::Paused).map(|b| b.0), Some("▶"));
+        assert_eq!(pause_button(&Scene::Title), None);
+        assert_eq!(pause_button(&Scene::HighScores), None);
+        assert_eq!(pause_button(&Scene::LifeLost { timer: 1.0 }), None);
+        assert_eq!(pause_button(&Scene::GameOver { enter_name: None }), None);
     }
 }

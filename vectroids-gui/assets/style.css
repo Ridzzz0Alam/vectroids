@@ -76,7 +76,7 @@ svg.playfield > g {
 .hud {
     position: fixed;
     top: 0.6em;
-    right: 4.6em; /* clear of the gear button */
+    right: 7.8em; /* clear of the pause and gear buttons */
     z-index: 2;
     display: flex;
     gap: 1.4em;
@@ -232,6 +232,25 @@ svg.playfield > g {
     border: 1px solid var(--ui-border);
     border-radius: 4px;
     cursor: pointer;
+}
+/* The pause button, just left of the gear (only during a game). */
+.pause-btn {
+    position: fixed;
+    top: 0.5em;
+    right: 4.5em;
+    z-index: 3;
+    width: 2.2em;
+    height: 2.2em;
+    font-size: 16px;
+    color: var(--ui-accent);
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    cursor: pointer;
+}
+.pause-btn.open {
+    color: var(--ui-text);
+    border-color: var(--ui-accent);
 }
 .gear.open {
     color: var(--ui-text);

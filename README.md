@@ -76,7 +76,8 @@ box (up to 16 characters: letters, digits, spaces and `- _ . '`; a bad name is e
 under the box). The terminal keeps arcade-style initials: rotate to the letter, fire to
 lock each of the three positions.
 
-The **GUI adds two mouse affordances**: the ⚙ gear opens a settings panel — difficulty,
+The **GUI adds mouse affordances**: during a game a ⏸ button (left of the gear) pauses and
+opens the pause menu, turning into ▶ to resume; the ⚙ gear opens a settings panel — difficulty,
 glow strength (session setting; the config file's format is owned by core) and the
 starfield, `SAVE`d to `vectroids.cfg` — plus a `NEW GAME` button. Closing the panel (or starting a new game) hands the
 keyboard straight back to the game.

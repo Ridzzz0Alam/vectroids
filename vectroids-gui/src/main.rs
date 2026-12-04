@@ -18,7 +18,8 @@ use vectroids_core::{Action, GameState, HighScores, Scene, config};
 use vectroids_gui::{
     keys::{HeldKeys, Key, QuitKey, quit_key},
     overlay::{
-        GearButton, Hud, NameEntry, PanelChoice, PauseMenu, Screens, SettingsPanel, config_text,
+        GearButton, Hud, NameEntry, PanelChoice, PauseButton, PauseMenu, Screens, SettingsPanel,
+        config_text,
     },
     physics_thread::{Cmd, PhysicsThread},
     sound,
@@ -260,6 +261,12 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
         let _ = resume_physics.send(Cmd::Pause);
         refocus();
     };
+    // The on-screen ⏸ / ▶ button does what Esc does, then gives the keyboard back.
+    let pause_physics = physics.0.clone();
+    let on_pause_click = move |_| {
+        let _ = pause_physics.send(Cmd::Pause);
+        refocus();
+    };
     let menu_new_game = physics.0.clone();
     let on_menu_new_game = move |_| {
         let _ = menu_new_game.send(Cmd::NewGame);
@@ -338,6 +345,7 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
         if matches!(scene, Scene::GameOver { enter_name: Some(_) }) {
             NameEntry { score, on_submit: on_name }
         }
+        PauseButton { scene: scene.clone(), on_toggle: on_pause_click }
         GearButton { open: panel_open(), on_toggle }
         if panel_open() {
             SettingsPanel {
