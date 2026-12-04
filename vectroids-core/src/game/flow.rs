@@ -21,7 +21,7 @@ pub const MAX_WAVE_ASTEROIDS: usize = 11;
 /// Seconds between clearing a wave and the next one appearing.
 pub const WAVE_CLEAR_DELAY: f32 = 2.0;
 /// Seconds each wave lasts before the next one starts.
-pub const WAVE_DURATION: f32 = 60.0;
+pub const WAVE_DURATION: f32 = 45.0;
 
 /// Large asteroids that wave `wave` (1-based) starts with: 4, 5, 6, … capped at 11.
 pub fn wave_asteroid_count(wave: u32) -> usize {

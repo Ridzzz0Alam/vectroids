@@ -84,8 +84,8 @@ keyboard straight back to the game.
   vanish when shot. **Wave 2** eases you in: large rocks split into two medium, which
   vanish. From **wave 3** on, large split into two medium, medium into two small, small
   vanish — scoring **20 / 50 / 100**.
-- Each wave lasts **one minute** (the HUD counts it down). Clear the rocks early and a
-  fresh batch of the same wave arrives; when the minute is up the next wave starts —
+- Each wave lasts **45 seconds** (the HUD counts it down). Clear the rocks early and a
+  fresh batch of the same wave arrives; when the time is up the next wave starts —
   more rocks (4, then 5, … capped at 11) and faster ones (full speed by wave 3, then
   5 % per wave up to 1.3×).
 - The ship **brakes on its own** when you let go of thrust, so it stops instead of
