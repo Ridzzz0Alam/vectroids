@@ -154,6 +154,53 @@ svg.playfield > g {
     color: white;
 }
 
+/* Interactive boxes (the pause menu) take the mouse; the rest of the stage doesn't. */
+.overlay > .box.menu {
+    pointer-events: auto;
+    min-width: 22em;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+}
+.menu-btn {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 0.3em 0;
+    padding: 0.55em 1em;
+    color: var(--ui-text);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 15px;
+    letter-spacing: 0.15em;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.menu-btn:hover:not(:disabled) {
+    color: var(--ui-accent);
+    border-color: var(--ui-accent);
+    background: rgba(0, 255, 255, 0.08);
+}
+.menu-btn.primary {
+    color: var(--ui-accent);
+    border-color: var(--ui-accent);
+}
+.menu-btn.danger:hover {
+    color: #ff6b6b;
+    border-color: #ff6b6b;
+    background: rgba(255, 80, 80, 0.08);
+}
+.menu-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+.menu-btn .key {
+    color: var(--ui-dim);
+    font-size: 12px;
+    letter-spacing: 0.05em;
+}
 /* The settings gear (always visible) and the panel, above everything else. */
 .gear {
     position: fixed;

@@ -66,10 +66,12 @@ terminal at all; it opens its own 1280×800 window.
 | `P` | pause |
 | `F` | toggle the FPS readout |
 | `Enter` | confirm (start game, continue) |
-| `Esc` / `Q` | quit |
+| `Esc` | GUI: pause menu during a game (Esc again resumes), quit elsewhere; TUI: quit |
+| `Q` | quit (GUI: opens the pause menu during a game, Q there quits) |
 
 Keys are matched by **physical position** in the GUI, so `WASD` stays where your hands
-expect it on any layout. During game over you enter three letters of initials the arcade
+expect it on any layout. The GUI's **pause menu** (Esc or P) has clickable RESUME, NEW GAME,
+SETTINGS and QUIT buttons. During game over you enter three letters of initials the arcade
 way: rotate to the letter, fire to lock each position (the GUI shows the three slots in
 its box; terminal prompts look the same).
 
@@ -193,6 +195,6 @@ vectroids-gui/             Dioxus desktop front-end
   never a failure.
 - Randomness is a tiny deterministic xorshift (`math/rng.rs`), so every test can pin a
   seed; the games themselves seed from the clock, core never reads it.
-- 328 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
+- 330 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
   unit mixing, both `macro_rules!` failure cases, and file-level tests using real
   temporary files.

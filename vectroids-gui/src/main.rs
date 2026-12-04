@@ -16,8 +16,8 @@ use dioxus::{
 };
 use vectroids_core::{Action, GameState, HighScores, Scene, config};
 use vectroids_gui::{
-    keys::{HeldKeys, Key},
-    overlay::{GearButton, Hud, PanelChoice, Screens, SettingsPanel, config_text},
+    keys::{HeldKeys, Key, QuitKey, quit_key},
+    overlay::{GearButton, Hud, PanelChoice, PauseMenu, Screens, SettingsPanel, config_text},
     physics_thread::{Cmd, PhysicsThread},
     sound,
     view::{Glow, Playfield},
@@ -200,6 +200,7 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
         }
     };
     let on_down = physics.0.clone();
+    let on_quit_key = physics.0.clone();
     let on_up = physics.0.clone();
     let on_blur = physics.0.clone();
 
@@ -251,6 +252,23 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
         refocus();
     };
 
+    // Pause menu (Esc / P during a game): every choice hands the keyboard back to the game.
+    let resume_physics = physics.0.clone();
+    let on_resume = move |_| {
+        let _ = resume_physics.send(Cmd::Pause);
+        refocus();
+    };
+    let menu_new_game = physics.0.clone();
+    let on_menu_new_game = move |_| {
+        let _ = menu_new_game.send(Cmd::NewGame);
+        panel_open.set(false);
+        refocus();
+    };
+    let on_menu_settings = move |_| panel_open.set(true);
+    let on_menu_quit = move |_| dioxus::desktop::window().close();
+
+    let scene = frame.read().scene.clone();
+
     // New game starts wave 1 with the current difficulty (the panel's only other action).
     rsx! {
         div {
@@ -272,7 +290,14 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
                 match held.write().press(code) {
                     // F is view-only: the GUI shows its own FPS readout now.
                     Some(Action::ToggleFps) => show_fps.toggle(),
-                    Some(Action::Quit) => dioxus::desktop::window().close(),
+                    // Esc / Q open the pause menu mid-game; they only quit outside a game.
+                    Some(Action::Quit) => match quit_key(&frame.peek().scene, code) {
+                        QuitKey::TogglePause => {
+                            on_quit_key.send(Cmd::Pause);
+                        }
+                        QuitKey::Quit => dioxus::desktop::window().close(),
+                        QuitKey::Ignore => {}
+                    },
                     Some(action) => {
                         on_down.send(Cmd::Input(action, true));
                     }
@@ -293,6 +318,14 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
             Playfield { snapshot: frame, glow: glow() }
         }
         Screens { snapshot: frame, notice: notice() }
+        if scene == Scene::Paused {
+            PauseMenu {
+                on_resume,
+                on_new_game: on_menu_new_game,
+                on_settings: on_menu_settings,
+                on_quit: on_menu_quit,
+            }
+        }
         GearButton { open: panel_open(), on_toggle }
         if panel_open() {
             SettingsPanel {

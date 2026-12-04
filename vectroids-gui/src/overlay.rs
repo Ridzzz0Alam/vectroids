@@ -149,13 +149,8 @@ pub fn Screens(snapshot: ReadSignal<Snapshot>, notice: Option<String>) -> Elemen
                         }
                     }
                 },
-                Scene::Paused => rsx! {
-                    div { class: "box",
-                        div { class: "prompt", "PAUSED" }
-                        div { class: "spacing" }
-                        div { class: "help", "P : RESUME" }
-                    }
-                },
+                // Clickable box: `PauseMenu`, mounted by the app.
+                Scene::Paused => rsx! {},
                 Scene::GameOver { enter_name: Some(name) } => rsx! {
                     div { class: "box",
                         div { class: "prompt", "NEW HIGH SCORE" }
@@ -190,8 +185,40 @@ pub fn Screens(snapshot: ReadSignal<Snapshot>, notice: Option<String>) -> Elemen
 pub const TITLE_HELP: [&str; 3] = [
     "◀ / ▶  or  A / D : rotate    ▲ / W : thrust    ▼ / S : back",
     "SPACE : fire        SHIFT / H : hyperspace",
-    "P : pause     F : FPS     Q / ESC : quit",
+    "P / ESC : pause menu     F : FPS     Q : quit",
 ];
+
+/// The pause menu: resume, start over, open the settings or quit, by mouse or key.
+#[component]
+pub fn PauseMenu(
+    on_resume: Callback,
+    on_new_game: Callback,
+    on_settings: Callback,
+    on_quit: Callback,
+) -> Element {
+    rsx! {
+        div { class: "overlay",
+            div { class: "box menu",
+                div { class: "prompt", "PAUSED" }
+                div { class: "spacing" }
+                button { class: "menu-btn primary", onclick: move |_| on_resume.call(()),
+                    "RESUME"
+                    span { class: "key", "ESC / P" }
+                }
+                button { class: "menu-btn", onclick: move |_| on_new_game.call(()),
+                    "NEW GAME"
+                }
+                button { class: "menu-btn", onclick: move |_| on_settings.call(()),
+                    "SETTINGS"
+                }
+                button { class: "menu-btn danger", onclick: move |_| on_quit.call(()),
+                    "QUIT"
+                    span { class: "key", "Q" }
+                }
+            }
+        }
+    }
+}
 
 /// The little always-visible settings button (⚙, top right).
 #[component]

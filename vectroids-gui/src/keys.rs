@@ -7,7 +7,7 @@
 use std::fmt;
 
 use dioxus::html::Code;
-use vectroids_core::Action;
+use vectroids_core::{Action, Scene};
 
 /// Local newtype around the webview's key code, so we may implement `TryFrom` for it (orphan rule).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +43,33 @@ impl TryFrom<Key> for Action {
             _ => return Err(UnboundKey(code)),
         };
         Ok(action)
+    }
+}
+
+/// What a Quit key (Esc or Q) does on the current screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuitKey {
+    /// Open the pause menu, or close it again.
+    TogglePause,
+    /// Close the window.
+    Quit,
+    /// Nothing (e.g. while respawning, so a stray Esc can't throw a game away).
+    Ignore,
+}
+
+/// Esc and Q never end a running game at once: during play they open the pause menu, where
+/// Esc resumes and Q quits. Outside a game (title, table, game over) they quit.
+#[must_use]
+pub fn quit_key(scene: &Scene, code: Code) -> QuitKey {
+    match scene {
+        Scene::Playing => QuitKey::TogglePause,
+        Scene::Paused if code == Code::Escape => QuitKey::TogglePause,
+        Scene::Paused => QuitKey::Quit,
+        Scene::LifeLost { .. }
+        | Scene::GameOver {
+            enter_name: Some(_),
+        } => QuitKey::Ignore,
+        Scene::Title | Scene::HighScores | Scene::GameOver { enter_name: None } => QuitKey::Quit,
     }
 }
 
@@ -103,6 +130,31 @@ impl HeldKeys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn esc_opens_and_closes_the_pause_menu_instead_of_quitting_a_game() {
+        assert_eq!(
+            quit_key(&Scene::Playing, Code::Escape),
+            QuitKey::TogglePause
+        );
+        assert_eq!(quit_key(&Scene::Playing, Code::KeyQ), QuitKey::TogglePause);
+        assert_eq!(quit_key(&Scene::Paused, Code::Escape), QuitKey::TogglePause);
+        assert_eq!(quit_key(&Scene::Paused, Code::KeyQ), QuitKey::Quit);
+    }
+
+    #[test]
+    fn esc_quits_outside_a_game_and_does_nothing_mid_respawn_or_name_entry() {
+        assert_eq!(quit_key(&Scene::Title, Code::Escape), QuitKey::Quit);
+        assert_eq!(quit_key(&Scene::HighScores, Code::KeyQ), QuitKey::Quit);
+        let over = Scene::GameOver { enter_name: None };
+        assert_eq!(quit_key(&over, Code::Escape), QuitKey::Quit);
+        let respawn = Scene::LifeLost { timer: 1.0 };
+        assert_eq!(quit_key(&respawn, Code::Escape), QuitKey::Ignore);
+        let naming = Scene::GameOver {
+            enter_name: Some(String::new()),
+        };
+        assert_eq!(quit_key(&naming, Code::Escape), QuitKey::Ignore);
+    }
 
     #[test]
     fn arrows_wasd_and_space_map_to_flight_actions() {
