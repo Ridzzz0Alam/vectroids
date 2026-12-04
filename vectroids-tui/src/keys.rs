@@ -45,6 +45,7 @@ impl TryFrom<Key> for Action {
             KeyCode::Left => Action::RotateLeft,
             KeyCode::Right => Action::RotateRight,
             KeyCode::Up => Action::Thrust,
+            KeyCode::Down => Action::Reverse,
             KeyCode::Enter => Action::Confirm,
             KeyCode::Esc => Action::Quit,
             KeyCode::Modifier(ModifierKeyCode::LeftShift | ModifierKeyCode::RightShift) => {
@@ -54,6 +55,7 @@ impl TryFrom<Key> for Action {
                 'a' => Action::RotateLeft,
                 'd' => Action::RotateRight,
                 'w' => Action::Thrust,
+                's' => Action::Reverse,
                 ' ' => Action::Fire,
                 'h' => Action::Hyperspace,
                 'p' => Action::Pause,
@@ -230,6 +232,8 @@ mod tests {
             (KeyCode::Char('D'), Action::RotateRight),
             (KeyCode::Up, Action::Thrust),
             (KeyCode::Char('w'), Action::Thrust),
+            (KeyCode::Down, Action::Reverse),
+            (KeyCode::Char('S'), Action::Reverse),
             (KeyCode::Char(' '), Action::Fire),
             (KeyCode::Char('h'), Action::Hyperspace),
             (

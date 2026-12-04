@@ -1,4 +1,4 @@
-//! The player ship: rotation, thrust, drag, speed cap, firing and hyperspace.
+//! The player ship: rotation, thrust, reverse, drag, speed cap, firing and hyperspace.
 
 use std::f32::consts::TAU;
 
@@ -13,6 +13,8 @@ use crate::{
 pub const ROTATE_SPEED: f32 = 5.5;
 /// Engine acceleration in world units per second².
 pub const THRUST_ACCEL: f32 = 110.0;
+/// Reverse-engine acceleration (backwards, opposite to the nose) in world units per second².
+pub const REVERSE_ACCEL: f32 = 80.0;
 /// Fraction of speed kept per 1/60 s (applied as `DRAG.powf(dt * 60)`).
 pub const DRAG: f32 = 0.99;
 /// Fraction of speed kept per 1/60 s while the engine is off: the ship brakes to a stop
@@ -78,7 +80,10 @@ impl Ship {
         Vec2::from_angle(self.angle)
     }
 
-    /// Applies rotation, thrust, drag and the speed cap, then moves and wraps the ship.
+    /// Applies rotation, thrust or reverse, drag and the speed cap, then moves and wraps the ship.
+    ///
+    /// Holding Thrust and Reverse together cancels out (like both rotate keys), and the ship
+    /// brakes as if no engine were on.
     pub fn update(&mut self, dt: f32, input: &InputState) {
         let turn = match (
             input.is_held(Action::RotateLeft),
@@ -90,11 +95,18 @@ impl Ship {
         };
         self.angle = (self.angle + turn * ROTATE_SPEED * dt).rem_euclid(TAU);
 
-        self.thrusting = input.is_held(Action::Thrust);
-        if self.thrusting {
-            self.vel += self.facing() * (THRUST_ACCEL * dt);
-        }
-        let keep = if self.thrusting { DRAG } else { BRAKE };
+        let accel = match (
+            input.is_held(Action::Thrust),
+            input.is_held(Action::Reverse),
+        ) {
+            (true, false) => THRUST_ACCEL,
+            (false, true) => -REVERSE_ACCEL,
+            _ => 0.0,
+        };
+        // The flame is drawn at the stern, so only forward thrust lights it.
+        self.thrusting = accel > 0.0;
+        self.vel += self.facing() * (accel * dt);
+        let keep = if accel != 0.0 { DRAG } else { BRAKE };
         self.vel = self.vel * keep.powf(dt * 60.0);
         let speed = self.vel.length();
         if speed > MAX_SPEED {
@@ -201,6 +213,37 @@ mod tests {
         assert!(ship.thrusting);
         assert!(ship.vel.x < -10.0, "{:?}", ship.vel);
         assert!(ship.vel.y.abs() < 1e-3);
+    }
+
+    #[test]
+    fn reverse_accelerates_opposite_to_the_nose_without_a_flame() {
+        let mut ship = Ship::new(centre()); // pointing up (+y)
+        run(&mut ship, &holding(&[Action::Reverse]), 0.25, DT);
+
+        assert!(!ship.thrusting, "no flame while reversing");
+        assert!(ship.vel.y < -10.0, "{:?}", ship.vel);
+        assert!(ship.vel.x.abs() < 1e-3);
+        assert!(ship.pos.y < centre().y);
+    }
+
+    #[test]
+    fn reverse_does_not_trigger_the_brakes() {
+        let mut ship = Ship::new(centre());
+        run(&mut ship, &holding(&[Action::Reverse]), 2.0, DT);
+        assert!(ship.vel.length() > 0.5 * MAX_SPEED, "{:?}", ship.vel);
+        assert!(ship.vel.length() <= MAX_SPEED + 1e-3);
+    }
+
+    #[test]
+    fn thrust_and_reverse_together_cancel_and_brake() {
+        let mut ship = Ship::new(centre());
+        ship.vel = Vec2::new(30.0, 0.0);
+        let input = holding(&[Action::Thrust, Action::Reverse]);
+        run(&mut ship, &input, 0.25, DT);
+
+        let expected = 30.0 * BRAKE.powf(15.0);
+        assert!((ship.vel.x - expected).abs() < 0.05, "{:?}", ship.vel);
+        assert!(!ship.thrusting);
     }
 
     #[test]

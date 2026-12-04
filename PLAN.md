@@ -371,7 +371,7 @@ Config file format: simple `key = value` lines (`difficulty = 2`, `starfield = t
 
 ## 7b. Next session — user requests (2026-12-02, not started)
 Only the GUI (`vectroids-gui`) matters to the user now; core changes still reach the TUI.
-- [ ] **S = go back.** Pressing `S` (and `↓`) should move the ship backwards (reverse thrust,
+- [x] **S = go back.** Pressing `S` (and `↓`) should move the ship backwards (reverse thrust,
   opposite to the nose). Needs a new `Action` (e.g. `Reverse`) in core `input.rs`, handling in
   `Ship::update` (brake rule must treat reverse like thrust), GUI `keys.rs` binding
   (`KeyS`/`ArrowDown`), TUI key too if cheap, tests, README controls table.
@@ -449,3 +449,4 @@ Only the GUI (`vectroids-gui`) matters to the user now; core changes still reach
 2026-12-02 | Claude Opus 5.5 | tuning (user request) | Faster ship (rotate 4.5→5.5 rad/s, thrust 60→110, max speed 60→90; bullets 90→120 so shots outrun the ship). Easier start: `wave_speed(wave)` (0.55× in wave 1, 0.8× in wave 2, 1.0× from wave 3, +5 %/wave up to 1.3×) and `rocks_split(wave)` (no splitting in wave 1) in flow.rs; `break_asteroids` checks it. Split tests now set `wave = 2`; 3 new tests; README updated; all checks pass (318). GUI is the only front-end the user needs now.
 2026-12-02 | Claude Opus 5.5 | tuning (user request) | (1) Title no longer flips to the high-score table every 8 s (attract cycling removed, `SCENE_CYCLE` gone); both screens wait for Enter. (2) Timed waves: `WAVE_DURATION = 60 s`, `GameState.wave_time` counts down in `check_wave`; at zero the wave number goes up; a cleared screen refills with the *current* wave's batch after the delay. GUI HUD shows `WAVE n · m:ss` (`overlay::wave_line`, `Snapshot.wave_time`); the TUI HUD is unchanged. (3) Ship auto-brake: `BRAKE = 0.9` per 1/60 s when not thrusting (stops in ~0.5 s), `DRAG` only while thrusting. Tests updated for the new rules + 6 new; all checks pass (323).
 2026-12-02 | Claude Opus 5.5 | notes | Recorded the user's three requests for next session in §7b (S = reverse, easier wave 2, title screen still fluctuating). No code changes.
+2026-12-04 | Claude Opus 5.5 | 7b.1 | Reverse thrust: new `Action::Reverse` (`COUNT` 10); `Ship::update` accelerates backwards at `REVERSE_ACCEL = 80` (Thrust + Reverse cancel), reverse uses DRAG not BRAKE, no flame. Bound to `S`/`↓` in GUI and TUI; help line + README controls. 4 new tests.

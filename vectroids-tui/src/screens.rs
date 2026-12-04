@@ -33,7 +33,7 @@ pub fn title_lines(prompt_visible: bool) -> Vec<Line<'static>> {
     });
     lines.push(Line::from(""));
     for help in [
-        "◀ / ▶  or  A / D : rotate      ▲ / W : thrust",
+        "◀ / ▶  or  A / D : rotate    ▲ / W : thrust    ▼ / S : back",
         "SPACE : fire        SHIFT / H : hyperspace",
         "P : pause     F : FPS     Q / ESC : quit",
     ] {

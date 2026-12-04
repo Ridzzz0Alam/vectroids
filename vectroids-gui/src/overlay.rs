@@ -180,7 +180,7 @@ pub fn Screens(snapshot: ReadSignal<Snapshot>, notice: Option<String>) -> Elemen
 
 /// The title screen's control help (same controls as the TUI, plus the settings gear).
 pub const TITLE_HELP: [&str; 3] = [
-    "◀ / ▶  or  A / D : rotate      ▲ / W : thrust",
+    "◀ / ▶  or  A / D : rotate    ▲ / W : thrust    ▼ / S : back",
     "SPACE : fire        SHIFT / H : hyperspace",
     "P : pause     F : FPS     Q / ESC : quit",
 ];

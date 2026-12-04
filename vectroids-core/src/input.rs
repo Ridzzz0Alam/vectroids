@@ -9,6 +9,8 @@ pub enum Action {
     RotateRight,
     /// Fire the main engine.
     Thrust,
+    /// Fire the engine backwards: accelerate opposite to the nose.
+    Reverse,
     /// Shoot a bullet.
     Fire,
     /// Jump to a random position.
@@ -25,13 +27,14 @@ pub enum Action {
 
 impl Action {
     /// Number of distinct actions.
-    pub const COUNT: usize = 9;
+    pub const COUNT: usize = 10;
 
     /// Every action, in index order.
     pub const ALL: [Action; Action::COUNT] = [
         Action::RotateLeft,
         Action::RotateRight,
         Action::Thrust,
+        Action::Reverse,
         Action::Fire,
         Action::Hyperspace,
         Action::Pause,

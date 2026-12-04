@@ -60,6 +60,7 @@ terminal at all; it opens its own 1280×800 window.
 |---|---|
 | `←` / `→` or `A` / `D` | rotate |
 | `↑` or `W` | thrust |
+| `↓` or `S` | reverse (fly backwards) |
 | `Space` | fire (at most 4 shots on screen) |
 | `Shift` or `H` | hyperspace (random spot, ~10 % chance you blow up) |
 | `P` | pause |
