@@ -8,11 +8,7 @@
 //! [`SoundCue`], a looping engine rumble while `snapshot.thrusting`, and the classic
 //! heartbeat whose tempo comes from `heartbeat_period(rocks, wave)`.
 
-use std::{
-    cell::Cell,
-    io::Cursor,
-    path::{Path, PathBuf},
-};
+use std::{cell::Cell, io::Cursor};
 
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, mixer::Mixer, source::Source};
 
@@ -27,27 +23,17 @@ const BEAT_VOLUME: f32 = 0.6;
 /// The thrust loop's volume while the engine is on (its player is set to 0 the rest of the time).
 const THRUST_VOLUME: f32 = 0.35;
 
-/// The WAV files [`Audio::probe`] loads, as `assets/sound/` names (order is the test's claim).
-const SOUND_FILES: [&str; 7] = [
-    "fire.wav",
-    "break.wav",
-    "crash.wav",
-    "saucer.wav",
-    "beat-1.wav",
-    "beat-2.wav",
-    "thrust.wav",
+/// The `assets/sound/` WAVs, compiled into the executable (like `style.css`), so the game
+/// has its sounds on any PC and from any folder, with no files to copy next to the `.exe`.
+const SOUND_FILES: [(&str, &[u8]); 7] = [
+    ("fire.wav", include_bytes!("../assets/sound/fire.wav")),
+    ("break.wav", include_bytes!("../assets/sound/break.wav")),
+    ("crash.wav", include_bytes!("../assets/sound/crash.wav")),
+    ("saucer.wav", include_bytes!("../assets/sound/saucer.wav")),
+    ("beat-1.wav", include_bytes!("../assets/sound/beat-1.wav")),
+    ("beat-2.wav", include_bytes!("../assets/sound/beat-2.wav")),
+    ("thrust.wav", include_bytes!("../assets/sound/thrust.wav")),
 ];
-
-/// Where the synthesized samples live: next to the executable (bundled) or in the crate.
-#[must_use]
-pub fn sounds_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let exe_dir = exe.parent()?.to_path_buf();
-    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let mut roots = vec![crate_dir.join("assets").join("sound")];
-    roots.push(exe_dir.join("assets").join("sound"));
-    roots.into_iter().find(|dir| dir.is_dir())
-}
 
 /// The seconds between heartbeat pulses: slower with more rocks, faster in higher waves.
 #[must_use]
@@ -69,19 +55,17 @@ struct Samples {
 }
 
 impl Samples {
-    /// Loads every WAV from `dir`; a missing or unreadable file stays `None` (silent).
-    fn load(dir: &Path) -> Self {
-        fn read(dir: &Path, name: &str) -> Option<Vec<u8>> {
-            std::fs::read(dir.join(name)).ok()
-        }
+    /// Takes every WAV from the compiled-in table (an undecodable one just plays nothing).
+    fn embedded() -> Self {
+        let read = |index: usize| SOUND_FILES.get(index).map(|(_, bytes)| bytes.to_vec());
         Self {
-            fire: read(dir, SOUND_FILES[0]),
-            rock: read(dir, SOUND_FILES[1]),
-            crash: read(dir, SOUND_FILES[2]),
-            saucer: read(dir, SOUND_FILES[3]),
-            beat_low: read(dir, SOUND_FILES[4]),
-            beat_high: read(dir, SOUND_FILES[5]),
-            thrust: read(dir, SOUND_FILES[6]),
+            fire: read(0),
+            rock: read(1),
+            crash: read(2),
+            saucer: read(3),
+            beat_low: read(4),
+            beat_high: read(5),
+            thrust: read(6),
         }
     }
 
@@ -114,9 +98,7 @@ impl Audio {
     pub fn probe() -> Self {
         match DeviceSinkBuilder::open_default_sink() {
             Ok(device) => {
-                let samples = sounds_dir()
-                    .map(|dir| Samples::load(&dir))
-                    .unwrap_or_default();
+                let samples = Samples::embedded();
                 let thrust = samples.thrust.as_ref().and_then(|bytes| {
                     let source = Decoder::new(Cursor::new(bytes.clone()))
                         .ok()?
@@ -217,19 +199,16 @@ mod tests {
     }
 
     #[test]
-    fn every_wav_asset_the_audio_wants_exists_in_the_crate() {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets")
-            .join("sound");
-        assert!(dir.is_dir(), "missing {}", dir.display());
-        for name in SOUND_FILES {
-            let file = dir.join(name);
-            assert!(file.is_file(), "missing {}", file.display());
+    fn every_sound_is_a_real_wav_compiled_into_the_executable() {
+        for (name, bytes) in SOUND_FILES {
+            assert!(bytes.len() > 400, "{name} is not a real sample");
+            assert_eq!(&bytes[..4], b"RIFF", "{name} is not a WAV file");
             assert!(
-                std::fs::read(&file).is_ok_and(|bytes| bytes.len() > 400),
-                "{} is not a real sample",
-                name
+                Decoder::new(Cursor::new(bytes.to_vec())).is_ok(),
+                "{name} does not decode"
             );
         }
+        let samples = Samples::embedded();
+        assert!(samples.fire.is_some() && samples.thrust.is_some());
     }
 }

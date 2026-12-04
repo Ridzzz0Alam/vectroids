@@ -26,7 +26,7 @@ collision, splitting and the game loop are in the assignment.
 ## Build & run
 
 ```bash
-rustup update stable            # edition 2024, any recent stable toolchain
+rustup update stable            # edition 2024; needs Rust 1.89 or newer
 cargo run -p vectroids-tui --release   # Assignment 1: the terminal game
 cargo run -p vectroids-gui --release   # Assignment 2: the desktop game
 ```
@@ -40,6 +40,21 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo doc --no-deps
 ```
+
+### Moving the project to another PC (e.g. on a USB stick)
+
+- **Copy everything except `target/`.** It is only build output (several GB, specific to
+  this PC) and is rebuilt on the new machine. `scores.txt` / `vectroids.cfg` are optional.
+- The new PC needs **Rust 1.89+** (`rustc --version`; install from <https://rustup.rs>) and
+  **internet access for the first build**, which downloads the crates pinned in `Cargo.lock`.
+  The first release build takes several minutes.
+- **Windows:** the GUI uses the Microsoft Edge **WebView2** runtime (built into
+  Windows 10/11) and needs the MSVC build tools that the Rust installer offers.
+- **Linux:** install the WebView and audio libraries first, e.g. on Debian/Ubuntu:
+  `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev libasound2-dev pkg-config`.
+- The CSS and the sound samples are compiled into the executable, so the built
+  `vectroids-gui` runs from any folder. A PC without speakers just plays silently.
+- High scores and settings are saved in the folder you start the game from.
 
 ## Recommended terminals (for the TUI)
 
@@ -111,7 +126,7 @@ keyboard straight back to the game.
   writes the same file.
 - **Sound** (GUI): laser, rock break, ship crash, saucer hit, the engine rumble and the
   classic two-tone heartbeat that speeds up as the rocks thin out. Synthesized samples
-  live in `assets/sound/`; without a sound device the game plays silently instead of
+  live in `assets/sound/` and are compiled into the executable; without a sound device the game plays silently instead of
   failing.
 
 ## Architecture in one picture
@@ -193,10 +208,10 @@ vectroids-gui/             Dioxus desktop front-end
   `math/rng.rs`.
 - The TUI always restores the terminal on exit (even on panic); the GUI stops and joins
   its physics thread on exit (also on alt-tab-induced blur, which releases held keys).
-- Sound is optional and best-effort: a missing device or sample file means silence,
+- Sound is optional and best-effort: a missing device or an undecodable sample means silence,
   never a failure.
 - Randomness is a tiny deterministic xorshift (`math/rng.rs`), so every test can pin a
   seed; the games themselves seed from the clock, core never reads it.
-- 338 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
+- 339 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
   unit mixing, both `macro_rules!` failure cases, and file-level tests using real
   temporary files.
