@@ -81,6 +81,8 @@ As you fly around, the ship rotates smoothly, wraps from one edge of the screen 
 | `Vec2<World>` | A position inside the 160×100 game arena |
 | `Vec2<Screen>` | A final dot in the terminal or pixel in the desktop window |
 
+![Phantom types: Vec2<Local> goes through Transform::apply to Vec2<World>, then through Viewport::to_screen to Vec2<Screen>; adding World and Screen is a compile error](docs/diagrams/phantom.svg)
+
 You can only convert between spaces through `Transform::apply` (Local to World) and `Viewport::to_screen` (World to Screen). Accidentally adding a world position to a screen position will not compile, which is verified by a `compile_fail` test.
 
 ```rust
@@ -98,6 +100,8 @@ Every key you press (arrows, WASD, Space, Shift, H, P, and so on) is converted i
 ### Collisions and Explosions with Higher-Order Functions and Closures
 
 Shooting a rock in wave 2 or later splits it into smaller pieces and bursts into dust and sparks, while crashing into a rock shatters your ship into tumbling wireframe edges.
+
+![One physics step: GameState::step runs the SYSTEMS list of functions in order (move, collide, effects, game flow) and the result is drawn by draw_list](docs/diagrams/step.svg)
 
 - **Higher-order functions** power the game loop and hit detection. Each physics step runs through a `SYSTEMS` list of stage functions in [game/mod.rs](vectroids-core/src/game/mod.rs), and `for_each_collision` in [collision.rs](vectroids-core/src/collision.rs) finds every touching pair and runs the hit handler you pass to it.
 - **Closures** create and clean up visual effects. Emitter functions in [particles.rs](vectroids-core/src/particles.rs) return closures that spawn sparks, dust, and debris. Every step, `retain_mut` closures in [game/world.rs](vectroids-core/src/game/world.rs) update bullets and particles and remove expired ones so nothing leaks memory. Ratatui's `Canvas::paint` in [draw.rs](vectroids-tui/src/draw.rs) also renders through a closure.
@@ -233,6 +237,11 @@ Just like the terminal version, a broken `vectroids.cfg` shows a yellow warning 
 
 ## Architecture Overview
 
+![Architecture: vectroids-core feeds a 120 Hz physics thread that drains Cmd messages with while let, steps the game and swaps a Snapshot into Arc<RwLock<Snapshot>>, which the terminal and desktop front-ends read about 60 times per second](docs/diagrams/architecture.svg)
+
+<details>
+<summary>Text version of the diagram</summary>
+
 ```text
                     vectroids-core                    (no dependencies)
      phantom-typed math · entities · collision · effects · starfield
@@ -253,6 +262,10 @@ Just like the terminal version, a broken `vectroids.cfg` shows a yellow warning 
         and swaps it into `Arc<RwLock<Snapshot>>` under a brief write lock.
         The renderer copies the snapshot under a short read lock and draws it.
 ```
+
+</details>
+
+The diagrams were made with [Excalidraw](https://excalidraw.com). The editable sources are next to the images in [docs/diagrams/](docs/diagrams/): open a `.excalidraw` file at excalidraw.com to change it, then export it as SVG over the old image.
 
 - **`vectroids-core`** has zero third-party dependencies and outputs renderer-agnostic `DrawCmd` instructions in [render.rs](vectroids-core/src/render.rs).
 - **Wrap-around world math** treats the 160×100 arena like a seamless loop for movement, distances, collisions, trails, and edge ghost copies.
@@ -286,6 +299,7 @@ vectroids-gui/             Dioxus desktop front-end
 ├── assets/                style.css and synthesized WAV sound effects
 └── src/{main,physics_thread,view,keys,overlay,menus,sound}.rs
 docs/screenshots/          Screenshots shown in this README
+docs/diagrams/             Excalidraw diagrams (.svg images + editable .excalidraw sources)
 ```
 
 ## Technical Notes
