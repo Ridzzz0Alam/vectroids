@@ -369,7 +369,7 @@ Config file format: simple `key = value` lines (`difficulty = 2`, `starfield = t
 
 ---
 
-## 7b. Next session — user requests (2026-12-02, not started)
+## 7b. Next session — user requests (2026-12-02, done 2026-12-04)
 Only the GUI (`vectroids-gui`) matters to the user now; core changes still reach the TUI.
 - [x] **S = go back.** Pressing `S` (and `↓`) should move the ship backwards (reverse thrust,
   opposite to the nose). Needs a new `Action` (e.g. `Reverse`) in core `input.rs`, handling in
@@ -379,7 +379,7 @@ Only the GUI (`vectroids-gui`) matters to the user now; core changes still reach
   speed, large rocks split into mediums but mediums don't split further (e.g. `rocks_split` →
   a per-wave "smallest size that splits"), or keep 4 rocks. `wave_speed` / `rocks_split` /
   `wave_asteroid_count` in `game/flow.rs`. Ask the user how much easier if unclear.
-- [ ] **Title ("loading") screen still fluctuates** after the attract-mode cycling was removed
+- [x] **Title ("loading") screen still fluctuates** after the attract-mode cycling was removed
   in `beff770`. Find the cause by running the GUI and looking before changing anything.
   Suspects: the blinking "PRESS ENTER" (`BLINK_PERIOD`/`BLINK_ON` in `vectroids-gui/src/overlay.rs`),
   the CSS glow/scanline/vignette in `vectroids-gui/assets/style.css`, the starfield twinkle, or the
@@ -451,3 +451,4 @@ Only the GUI (`vectroids-gui`) matters to the user now; core changes still reach
 2026-12-02 | Claude Opus 5.5 | notes | Recorded the user's three requests for next session in §7b (S = reverse, easier wave 2, title screen still fluctuating). No code changes.
 2026-12-04 | Claude Opus 5.5 | 7b.1 | Reverse thrust: new `Action::Reverse` (`COUNT` 10); `Ship::update` accelerates backwards at `REVERSE_ACCEL = 80` (Thrust + Reverse cancel), reverse uses DRAG not BRAKE, no flame. Bound to `S`/`↓` in GUI and TUI; help line + README controls. 4 new tests.
 2026-12-04 | Claude Opus 5.5 | 7b.2 | Easier wave 2: `wave_speed(2)` 0.8 → 0.65; `rocks_split(wave, size)` — wave 2 splits only large rocks (mediums vanish), so 15 pieces instead of 35; counts unchanged. gameplay.rs medium-split scenario moved to wave 3; README; 1 new test.
+2026-12-04 | Claude Opus 5.5 | 7b.3 | Title flicker found live (DevTools): the blinking ENTER div was removed from the DOM, so the centred box went 225 ↔ 194 px and the help text jumped 15 px every 1.2 s (also game over / table). Now always rendered with `prompt_class(flash)` → `.prompt.off { visibility: hidden }`; re-measured live: one stable position. 1 new test; all checks pass (328).

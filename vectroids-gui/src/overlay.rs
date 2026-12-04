@@ -22,6 +22,14 @@ pub fn press_enter_visible(scene_time: f32) -> bool {
     (scene_time % BLINK_PERIOD) < BLINK_ON
 }
 
+/// CSS class for the blinking "ENTER" prompt. It stays in the layout while blinked off
+/// (`visibility: hidden`), so the centred box never changes height and the text under it
+/// doesn't jump up and down with every blink.
+#[must_use]
+pub fn prompt_class(visible: bool) -> &'static str {
+    if visible { "prompt" } else { "prompt off" }
+}
+
 /// The lives readout: up to `MAX_LIFE_ICONS` icons, always followed by the real count.
 #[must_use]
 pub fn lives_line(lives: u32) -> String {
@@ -117,7 +125,7 @@ pub fn Screens(snapshot: ReadSignal<Snapshot>, notice: Option<String>) -> Elemen
             match &snapshot.scene {
                 Scene::Title => rsx! {
                     div { class: "box",
-                        if flash { div { class: "prompt", "ENTER" } }
+                        div { class: prompt_class(flash), "ENTER" }
                         div { class: "spacing" }
                         for line in TITLE_HELP { div { class: "help", {line} } }
                         div { class: "spacing" }
@@ -135,7 +143,7 @@ pub fn Screens(snapshot: ReadSignal<Snapshot>, notice: Option<String>) -> Elemen
                         div { class: "spacing" }
                         for row in high_score_rows(&snapshot.high_scores) { div { class: "help", {row} } }
                         div { class: "spacing" }
-                        if flash { div { class: "prompt", "ENTER" } }
+                        div { class: prompt_class(flash), "ENTER" }
                         if let Some(text) = notice {
                             div { class: "notice-text", {text} }
                         }
@@ -169,7 +177,7 @@ pub fn Screens(snapshot: ReadSignal<Snapshot>, notice: Option<String>) -> Elemen
                         div { class: "spacing" }
                         div { class: "help", "FINAL SCORE {snapshot.score}" }
                         div { class: "spacing" }
-                        if flash { div { class: "prompt", "ENTER" } }
+                        div { class: prompt_class(flash), "ENTER" }
                     }
                 },
                 Scene::Playing | Scene::LifeLost { .. } => rsx! {},
@@ -285,6 +293,17 @@ mod tests {
         assert!(press_enter_visible(BLINK_ON - 0.01));
         assert!(!press_enter_visible(BLINK_ON + 0.01));
         assert!(press_enter_visible(BLINK_PERIOD + 0.01));
+    }
+
+    #[test]
+    fn a_blinked_off_prompt_keeps_its_place_in_the_layout() {
+        assert_eq!(prompt_class(true), "prompt");
+        assert_eq!(prompt_class(false), "prompt off");
+        let css = include_str!("../assets/style.css");
+        assert!(
+            css.contains(".overlay .prompt.off"),
+            "style.css hides it with visibility"
+        );
     }
 
     #[test]

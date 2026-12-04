@@ -121,6 +121,10 @@ svg.playfield > g {
     letter-spacing: 0.2em;
     font-size: 18px;
 }
+/* Blinked off: hidden but still taking up its line, so the box doesn't change height. */
+.overlay .prompt.off {
+    visibility: hidden;
+}
 .overlay .help {
     color: var(--ui-text);
 }
