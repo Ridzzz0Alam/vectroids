@@ -71,9 +71,10 @@ terminal at all; it opens its own 1280×800 window.
 
 Keys are matched by **physical position** in the GUI, so `WASD` stays where your hands
 expect it on any layout. The GUI's **pause menu** (Esc or P) has clickable RESUME, NEW GAME,
-SETTINGS and QUIT buttons. During game over you enter three letters of initials the arcade
-way: rotate to the letter, fire to lock each position (the GUI shows the three slots in
-its box; terminal prompts look the same).
+SETTINGS and QUIT buttons. A new high score in the GUI asks for your **full name** in a text
+box (up to 16 characters: letters, digits, spaces and `- _ . '`; a bad name is explained
+under the box). The terminal keeps arcade-style initials: rotate to the letter, fire to
+lock each of the three positions.
 
 The **GUI adds two mouse affordances**: the ⚙ gear opens a settings panel — difficulty,
 glow strength (session setting; the config file's format is owned by core) and the
@@ -195,6 +196,6 @@ vectroids-gui/             Dioxus desktop front-end
   never a failure.
 - Randomness is a tiny deterministic xorshift (`math/rng.rs`), so every test can pin a
   seed; the games themselves seed from the clock, core never reads it.
-- 330 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
+- 338 tests pass (`cargo test --workspace`), including a `compile_fail` doc test for
   unit mixing, both `macro_rules!` failure cases, and file-level tests using real
   temporary files.

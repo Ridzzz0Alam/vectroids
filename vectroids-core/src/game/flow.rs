@@ -9,7 +9,7 @@ use crate::{
     entity::{Asteroid, AsteroidSize, Ship},
     input::{Action, InputState},
     math::{Rng, Vec2, World, wrapped_delta},
-    score::NAME_LEN,
+    score::INITIALS_LEN,
 };
 
 /// An extra life is awarded every time the score passes a multiple of this.
@@ -145,8 +145,9 @@ pub(super) fn update_scene(state: &mut GameState, dt: f32, input: &InputState) {
     }
 }
 
-/// Arcade-style initials: Left/Right cycle the last letter, Fire/Confirm lock it in.
-/// Locking the last letter saves the name to the table and shows it.
+/// Arcade-style initials (the TUI): Left/Right cycle the last letter, Fire/Confirm lock it in.
+/// Locking the last of [`INITIALS_LEN`] letters saves the name to the table and shows it.
+/// The GUI types a full name instead and calls [`GameState::submit_name`].
 fn update_name_entry(state: &mut GameState, input: &InputState) {
     let Scene::GameOver {
         enter_name: Some(name),
@@ -163,7 +164,7 @@ fn update_name_entry(state: &mut GameState, input: &InputState) {
     if !(input.was_pressed(Action::Fire) || input.was_pressed(Action::Confirm)) {
         return;
     }
-    if name.len() < NAME_LEN {
+    if name.len() < INITIALS_LEN {
         name.push('A');
         return;
     }
@@ -478,11 +479,43 @@ mod tests {
     fn an_entered_name_is_handed_out_for_saving_exactly_once() {
         let mut state = game_over_with(500);
         assert!(state.take_scores_to_save().is_none());
-        for _ in 0..NAME_LEN {
+        for _ in 0..INITIALS_LEN {
             state.step(DT, &tap(Action::Fire));
         }
         assert!(state.take_scores_to_save().is_some());
         assert!(state.take_scores_to_save().is_none());
+    }
+
+    #[test]
+    fn a_typed_full_name_goes_into_the_table_and_is_saved_once() {
+        let mut state = game_over_with(500);
+        assert_eq!(state.submit_name("  Ridwan Alam ").ok(), Some(Some(0)));
+        assert_eq!(state.scene, Scene::HighScores);
+        assert_eq!(state.high_scores.entries()[0].name, "Ridwan Alam");
+        assert!(state.take_scores_to_save().is_some());
+        assert!(state.take_scores_to_save().is_none());
+    }
+
+    #[test]
+    fn a_bad_typed_name_is_an_error_and_keeps_asking() {
+        let mut state = game_over_with(500);
+        assert!(state.submit_name("").is_err());
+        assert!(state.submit_name("way too long for the table").is_err());
+        assert!(matches!(
+            state.scene,
+            Scene::GameOver {
+                enter_name: Some(_)
+            }
+        ));
+        assert!(state.high_scores.entries().is_empty());
+    }
+
+    #[test]
+    fn submitting_a_name_outside_name_entry_does_nothing() {
+        let mut state = game_over_with(0);
+        assert!(matches!(state.submit_name("ANN"), Ok(None)));
+        assert_eq!(state.scene, Scene::GameOver { enter_name: None });
+        assert!(state.high_scores.entries().is_empty());
     }
 
     #[test]

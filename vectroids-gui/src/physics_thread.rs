@@ -36,7 +36,7 @@ const MAX_CATCH_UP: Duration = Duration::from_millis(250);
 const MAX_SLEEP: Duration = Duration::from_millis(5);
 
 /// A command from the GUI to the physics thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cmd {
     /// An action's key went down (`true`) or up (`false`).
     Input(Action, bool),
@@ -50,6 +50,8 @@ pub enum Cmd {
     Difficulty(Difficulty),
     /// Show or hide the parallax starfield (applies immediately and after `NewGame`).
     Starfield(bool),
+    /// A full name typed for a new high score (the GUI checks it with `validate_name` first).
+    SubmitName(String),
 }
 
 /// Which sounds one physics step asked for, read off the world's public state.
@@ -372,6 +374,10 @@ impl Worker {
                 self.starfield_on = on;
                 self.settings_apply_starfield();
             }
+            Cmd::SubmitName(name) => {
+                // Checked in the GUI already; a bad name would just leave the box asking.
+                let _ = self.game.submit_name(&name);
+            }
         }
     }
 
@@ -491,6 +497,28 @@ mod tests {
         assert!(eventually(|| physics.snapshot().scene == Scene::Paused));
         physics.send(Cmd::Pause);
         assert!(eventually(|| physics.snapshot().scene == Scene::Playing));
+    }
+
+    #[test]
+    fn a_typed_name_lands_in_the_table_and_is_handed_out_for_saving() {
+        let mut game = GameState::new(42);
+        game.score = 700;
+        game.ship = None;
+        game.set_scene(Scene::GameOver {
+            enter_name: Some(String::new()),
+        });
+        let physics = PhysicsThread::spawn(game).unwrap_or_else(|e| panic!("{e}"));
+
+        physics.send(Cmd::SubmitName("Ridwan Alam".to_string()));
+        assert!(eventually(|| physics.snapshot().scene == Scene::HighScores));
+        let mut saved = None;
+        assert!(eventually(|| {
+            saved = saved.take().or_else(|| physics.take_scores_to_save());
+            saved.is_some()
+        }));
+        let saved = saved.unwrap_or_default();
+        assert_eq!(saved.entries()[0].name, "Ridwan Alam");
+        assert_eq!(saved.entries()[0].score, 700);
     }
 
     #[test]

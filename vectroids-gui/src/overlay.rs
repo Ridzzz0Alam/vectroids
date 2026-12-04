@@ -5,7 +5,10 @@
 //! boxes, and a mouse-driven settings panel. Panel text matches the TUI's screens for parity.
 
 use dioxus::prelude::*;
-use vectroids_core::{Difficulty, HighScores, Scene, score::NAME_LEN};
+use vectroids_core::{
+    Difficulty, HighScores, Scene,
+    score::{NAME_LEN, validate_name},
+};
 
 use crate::physics_thread::Snapshot;
 use crate::view::Glow;
@@ -46,30 +49,42 @@ pub fn wave_line(wave: u32, seconds_left: f32) -> String {
     format!("WAVE {wave} · {}:{:02}", secs / 60, secs % 60)
 }
 
-/// The high-score table as ranked rows (best first), or the empty-table hint.
+/// The high-score table as ranked rows (best first), or the empty-table hint. Names are
+/// padded to the longest one, so the scores line up.
 #[must_use]
 pub fn high_score_rows(scores: &HighScores) -> Vec<String> {
     if scores.entries().is_empty() {
         return vec!["no scores yet".to_string()];
     }
+    let width = scores
+        .entries()
+        .iter()
+        .map(|e| e.name.chars().count())
+        .fold(3, usize::max);
     scores
         .entries()
         .iter()
         .enumerate()
-        .map(|(rank, entry)| format!("{:>2}. {:<3}  {:0>6}", rank + 1, entry.name, entry.score))
+        .map(|(rank, entry)| {
+            format!(
+                "{:>2}. {:<width$}  {:0>6}",
+                rank + 1,
+                entry.name,
+                entry.score
+            )
+        })
         .collect()
 }
 
-/// The initials-entry letters: locked letters, the current letter (blanked while the cursor
-/// blinks off) and underscores for the rest (as in the TUI).
-#[must_use]
-pub fn name_entry_letters(name: &str, cursor_visible: bool) -> Vec<char> {
-    let mut letters: Vec<char> = name.chars().collect();
-    if !cursor_visible && let Some(last) = letters.last_mut() {
-        *last = ' ';
+/// What the name box says under the text: why the name can't be saved yet, or how many
+/// characters are left.
+pub fn name_hint(typed: &str) -> Result<String, String> {
+    let used = typed.trim().chars().count();
+    match validate_name(typed.trim()) {
+        Ok(()) => Ok(format!("{used}/{NAME_LEN}")),
+        Err(err) if used == 0 => Ok(format!("{err} · {used}/{NAME_LEN}")),
+        Err(err) => Err(err.to_string()),
     }
-    letters.resize(NAME_LEN.max(letters.len()), '_');
-    letters
 }
 
 /// The `vectroids.cfg` text for these settings (glow is a look choice, not a config knob).
@@ -149,23 +164,8 @@ pub fn Screens(snapshot: ReadSignal<Snapshot>, notice: Option<String>) -> Elemen
                         }
                     }
                 },
-                // Clickable box: `PauseMenu`, mounted by the app.
-                Scene::Paused => rsx! {},
-                Scene::GameOver { enter_name: Some(name) } => rsx! {
-                    div { class: "box",
-                        div { class: "prompt", "NEW HIGH SCORE" }
-                        div { class: "spacing" }
-                        div { class: "help", "SCORE {snapshot.score}" }
-                        div { class: "spacing" }
-                        div { class: "initials",
-                            for letter in name_entry_letters(name, flash) {
-                                span { class: "initial", {letter.to_string()} }
-                            }
-                        }
-                        div { class: "spacing" }
-                        div { class: "help", "◀ / ▶ : letter     SPACE / ENTER : next" }
-                    }
-                },
+                // Clickable boxes: `PauseMenu` and `NameEntry`, mounted by the app.
+                Scene::Paused | Scene::GameOver { enter_name: Some(_) } => rsx! {},
                 Scene::GameOver { enter_name: None } => rsx! {
                     div { class: "box",
                         div { class: "prompt", "GAME OVER" }
@@ -214,6 +214,68 @@ pub fn PauseMenu(
                 button { class: "menu-btn danger", onclick: move |_| on_quit.call(()),
                     "QUIT"
                     span { class: "key", "Q" }
+                }
+            }
+        }
+    }
+}
+
+/// The new-high-score box: type a full name (up to [`NAME_LEN`] characters) and press Enter
+/// or SAVE. The name is checked here with core's `validate_name`, so a bad one is explained
+/// right away instead of being sent to the physics thread.
+#[component]
+pub fn NameEntry(score: u32, on_submit: Callback<String>) -> Element {
+    let mut typed = use_signal(String::new);
+    let mut tried = use_signal(|| false);
+    let hint = name_hint(&typed.read());
+    let mut submit = move || {
+        let name = typed.peek().trim().to_string();
+        tried.set(true);
+        if validate_name(&name).is_ok() {
+            on_submit.call(name);
+        }
+    };
+    let (hint_class, hint_text) = match (&hint, tried()) {
+        (Err(err), _) => ("name-hint bad", err.clone()),
+        (Ok(text), true) if typed.read().trim().is_empty() => ("name-hint bad", text.clone()),
+        (Ok(text), _) => ("name-hint", text.clone()),
+    };
+    rsx! {
+        div { class: "overlay",
+            div { class: "box menu",
+                div { class: "prompt", "NEW HIGH SCORE" }
+                div { class: "spacing" }
+                div { class: "help", "SCORE {score}" }
+                div { class: "spacing" }
+                div { class: "dim", "enter your name" }
+                input {
+                    class: "name-input",
+                    r#type: "text",
+                    maxlength: "{NAME_LEN}",
+                    placeholder: "YOUR NAME",
+                    spellcheck: "false",
+                    autocomplete: "off",
+                    value: "{typed}",
+                    onmounted: move |event| async move {
+                        let _ = event.data().set_focus(true).await;
+                    },
+                    oninput: move |event| typed.set(event.value()),
+                    onkeydown: move |event| {
+                        event.stop_propagation();
+                        if event.code() == Code::Enter || event.code() == Code::NumpadEnter {
+                            event.prevent_default();
+                            submit();
+                        }
+                    },
+                }
+                div { class: hint_class, "{hint_text}" }
+                div { class: "spacing" }
+                button {
+                    class: "menu-btn primary",
+                    disabled: hint.is_err(),
+                    onclick: move |_| submit(),
+                    "SAVE"
+                    span { class: "key", "ENTER" }
                 }
             }
         }
@@ -359,15 +421,26 @@ mod tests {
     }
 
     #[test]
-    fn name_entry_shows_locked_letters_the_cursor_and_blanks() {
-        let shown: String = name_entry_letters("ZC", true).into_iter().collect();
-        assert_eq!(shown, "ZC_");
-        let blinking_off: String = name_entry_letters("ZC", false).into_iter().collect();
-        assert_eq!(blinking_off, "Z _");
+    fn long_names_widen_the_table_so_scores_line_up() {
+        let mut scores = HighScores::new();
+        assert!(scores.insert("Ridwan Alam", 900).is_ok());
+        assert!(scores.insert("BOB", 50).is_ok());
         assert_eq!(
-            name_entry_letters("ABC", true).len(),
-            NAME_LEN.max("ABC".len())
+            high_score_rows(&scores),
+            vec![" 1. Ridwan Alam  000900", " 2. BOB          000050"]
         );
+    }
+
+    #[test]
+    fn the_name_hint_counts_characters_and_explains_bad_names() {
+        assert_eq!(name_hint("Ridwan"), Ok(format!("6/{NAME_LEN}")));
+        assert_eq!(name_hint("  Ridwan  "), Ok(format!("6/{NAME_LEN}")));
+        assert_eq!(
+            name_hint(""),
+            Ok(format!("type a name first · 0/{NAME_LEN}"))
+        );
+        assert!(name_hint("A*B").is_err_and(|e| e.contains("letters, digits")));
+        assert!(name_hint("this name is far too long").is_err());
     }
 
     #[test]

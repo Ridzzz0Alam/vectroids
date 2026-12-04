@@ -17,7 +17,7 @@ use crate::{
     input::{Action, InputState},
     math::{Rng, Vec2, WORLD_H, WORLD_W, World},
     particles::{Debris, Particle},
-    score::HighScores,
+    score::{HighScores, ScoreError},
     starfield::{Star, new_field},
     trails::Trail,
 };
@@ -53,11 +53,12 @@ pub enum Scene {
         /// Seconds left before the respawn may happen.
         timer: f32,
     },
-    /// The last ship was lost. `enter_name` holds the initials being chosen for a high score.
+    /// The last ship was lost. `enter_name` is `Some` while a high score waits for a name.
     GameOver {
-        /// `Some` while the player picks initials: the letters locked so far, then the letter
-        /// being chosen (Left/Right cycle it, Fire/Confirm lock it). `None` if the score
-        /// didn't make the table.
+        /// `Some` while the score waits for a name. The TUI picks initials here: the letters
+        /// locked so far, then the letter being chosen (Left/Right cycle it, Fire/Confirm lock
+        /// it); the GUI types a full name and calls [`GameState::submit_name`]. `None` if the
+        /// score didn't make the table.
         enter_name: Option<String>,
     },
     /// The high-score table, shown between title screens and after a game.
@@ -213,6 +214,26 @@ impl GameState {
     /// The score to beat: the table's best, or the current score once it is higher.
     pub fn high_score(&self) -> u32 {
         self.high_scores.best().max(self.score)
+    }
+
+    /// Puts a typed name (e.g. from the GUI's text box) into the high-score table with the
+    /// final score and shows the table. Surrounding spaces are trimmed.
+    ///
+    /// Returns the 0-based rank, or `Ok(None)` when no name is being asked for. A bad name is
+    /// an error and the game keeps asking, so the front-end can show why.
+    pub fn submit_name(&mut self, name: &str) -> Result<Option<usize>, ScoreError> {
+        if !matches!(
+            self.scene,
+            Scene::GameOver {
+                enter_name: Some(_)
+            }
+        ) {
+            return Ok(None);
+        }
+        let rank = self.high_scores.insert(name.trim(), self.score)?;
+        self.unsaved_scores |= rank.is_some();
+        self.set_scene(Scene::HighScores);
+        Ok(rank)
     }
 
     /// Returns the table once after a new name is entered, so the front-end can save it.

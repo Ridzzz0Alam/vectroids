@@ -17,7 +17,9 @@ use dioxus::{
 use vectroids_core::{Action, GameState, HighScores, Scene, config};
 use vectroids_gui::{
     keys::{HeldKeys, Key, QuitKey, quit_key},
-    overlay::{GearButton, Hud, PanelChoice, PauseMenu, Screens, SettingsPanel, config_text},
+    overlay::{
+        GearButton, Hud, NameEntry, PanelChoice, PauseMenu, Screens, SettingsPanel, config_text,
+    },
     physics_thread::{Cmd, PhysicsThread},
     sound,
     view::{Glow, Playfield},
@@ -267,7 +269,14 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
     let on_menu_settings = move |_| panel_open.set(true);
     let on_menu_quit = move |_| dioxus::desktop::window().close();
 
+    // New high score: the name box sends the checked name, then the table takes the keys.
+    let name_physics = physics.0.clone();
+    let on_name = move |name: String| {
+        let _ = name_physics.send(Cmd::SubmitName(name));
+        refocus();
+    };
     let scene = frame.read().scene.clone();
+    let score = frame.read().score;
 
     // New game starts wave 1 with the current difficulty (the panel's only other action).
     rsx! {
@@ -325,6 +334,9 @@ fn Game(physics: Physics, notice: Option<String>, settings: config::Config) -> E
                 on_settings: on_menu_settings,
                 on_quit: on_menu_quit,
             }
+        }
+        if matches!(scene, Scene::GameOver { enter_name: Some(_) }) {
+            NameEntry { score, on_submit: on_name }
         }
         GearButton { open: panel_open(), on_toggle }
         if panel_open() {

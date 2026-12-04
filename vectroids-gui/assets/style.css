@@ -139,22 +139,7 @@ svg.playfield > g {
 .overlay .spacing {
     height: 0.8em;
 }
-.initials {
-    display: flex;
-    gap: 0.6em;
-    justify-content: center;
-}
-.initial {
-    display: inline-block;
-    width: 1.4em;
-    padding: 0.1em 0;
-    border: 1px solid var(--ui-border);
-    font-weight: bold;
-    font-size: 22px;
-    color: white;
-}
-
-/* Interactive boxes (the pause menu) take the mouse; the rest of the stage doesn't. */
+/* Interactive boxes (pause menu, name entry) take the mouse; the rest of the stage doesn't. */
 .overlay > .box.menu {
     pointer-events: auto;
     min-width: 22em;
@@ -201,6 +186,38 @@ svg.playfield > g {
     font-size: 12px;
     letter-spacing: 0.05em;
 }
+.name-input {
+    margin-top: 0.5em;
+    padding: 0.5em 0.8em;
+    color: white;
+    background: rgba(0, 0, 0, 0.5);
+    border: 1px solid var(--ui-border);
+    border-radius: 4px;
+    outline: none;
+    font-family: monospace;
+    font-size: 22px;
+    letter-spacing: 0.08em;
+    text-align: center;
+    caret-color: var(--ui-accent);
+}
+.name-input:focus {
+    border-color: var(--ui-accent);
+    box-shadow: 0 0 10px rgba(0, 255, 255, 0.3);
+}
+.name-input::placeholder {
+    color: var(--ui-dim);
+    letter-spacing: 0.2em;
+}
+.name-hint {
+    margin-top: 0.3em;
+    color: var(--ui-dim);
+    font-size: 12px;
+    text-align: right;
+}
+.name-hint.bad {
+    color: #ffb060;
+}
+
 /* The settings gear (always visible) and the panel, above everything else. */
 .gear {
     position: fixed;

@@ -7,7 +7,7 @@ use ratatui::{
     text::Line,
     widgets::{Block, Borders, Clear, Padding, Paragraph},
 };
-use vectroids_core::{HighScores, Scene, score::NAME_LEN};
+use vectroids_core::{HighScores, Scene, score::INITIALS_LEN};
 
 /// Accent colour for headings and prompts on the overlays.
 const ACCENT: Color = Color::Cyan;
@@ -80,7 +80,7 @@ pub fn name_entry_lines(score: u32, name: &str, cursor_visible: bool) -> Vec<Lin
     if !cursor_visible && let Some(last) = letters.last_mut() {
         *last = ' ';
     }
-    letters.resize(NAME_LEN.max(letters.len()), '_');
+    letters.resize(INITIALS_LEN.max(letters.len()), '_');
     let spaced: Vec<String> = letters.iter().map(char::to_string).collect();
     vec![
         heading("NEW HIGH SCORE"),
@@ -101,9 +101,15 @@ pub fn high_score_lines(scores: &HighScores) -> Vec<Line<'static>> {
     if scores.entries().is_empty() {
         lines.push(Line::from("no scores yet".to_string()).style(Style::new().fg(Color::DarkGray)));
     }
+    // Pad to the longest name (full names come from the GUI) so the scores line up.
+    let width = scores
+        .entries()
+        .iter()
+        .map(|e| e.name.chars().count())
+        .fold(3, usize::max);
     for (rank, entry) in scores.entries().iter().enumerate() {
         lines.push(Line::from(format!(
-            "{:>2}. {:<3}  {:0>6}",
+            "{:>2}. {:<width$}  {:0>6}",
             rank + 1,
             entry.name,
             entry.score

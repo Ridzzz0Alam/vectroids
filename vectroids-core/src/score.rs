@@ -1,4 +1,5 @@
-//! The top-10 high-score table and its `scores.txt` file (`NAME SCORE` per line).
+//! The top-10 high-score table and its `scores.txt` file (`NAME SCORE` per line; the name may
+//! contain spaces, the score is the last word).
 //!
 //! Parsing and formatting are pure (`TryFrom<&str>` / `Display`); only [`HighScores::load`]
 //! and [`HighScores::save`] touch the file system, and `GameState::step` never calls them.
@@ -7,8 +8,12 @@ use std::{error::Error, fmt, fs, io, path::Path};
 
 /// Entries kept in the table.
 pub const MAX_ENTRIES: usize = 10;
-/// Longest allowed name (arcade-style initials).
-pub const NAME_LEN: usize = 3;
+/// Longest allowed name, in characters (a full name typed into the GUI).
+pub const NAME_LEN: usize = 16;
+/// Letters in the arcade-style initials entry (the TUI's Left/Right letter picker).
+pub const INITIALS_LEN: usize = 3;
+/// Punctuation allowed in a name besides letters, digits and inner spaces.
+const NAME_PUNCTUATION: [char; 4] = ['-', '_', '.', '\''];
 
 /// Why the score table could not be read, written or updated.
 #[derive(Debug)]
@@ -22,7 +27,8 @@ pub enum ScoreError {
     },
     /// A name longer than [`NAME_LEN`] characters.
     NameTooLong,
-    /// An empty name, or one with characters other than ASCII letters and digits.
+    /// An empty name, one starting or ending with a space, or one with characters other than
+    /// letters, digits, spaces and `- _ . '`.
     InvalidName(String),
 }
 
@@ -32,7 +38,11 @@ impl fmt::Display for ScoreError {
             Self::Io(err) => write!(f, "score file error: {err}"),
             Self::Corrupt { line } => write!(f, "score file is corrupt at line {line}"),
             Self::NameTooLong => write!(f, "names are at most {NAME_LEN} characters"),
-            Self::InvalidName(name) => write!(f, "invalid name {name:?}: use letters and digits"),
+            Self::InvalidName(name) if name.trim().is_empty() => write!(f, "type a name first"),
+            Self::InvalidName(name) => write!(
+                f,
+                "invalid name {name:?}: use letters, digits, spaces and - _ . '"
+            ),
         }
     }
 }
@@ -55,7 +65,7 @@ impl From<io::Error> for ScoreError {
 /// One row of the table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScoreEntry {
-    /// Up to [`NAME_LEN`] letters or digits.
+    /// Up to [`NAME_LEN`] characters: letters, digits, inner spaces and `- _ . '`.
     pub name: String,
     /// Points scored.
     pub score: u32,
@@ -153,23 +163,25 @@ impl fmt::Display for HighScores {
     }
 }
 
+/// One `NAME SCORE` line: the score is the last word, everything before it is the name.
 fn parse_line(line: &str) -> Option<ScoreEntry> {
-    let mut parts = line.split_whitespace();
-    let (name, score, rest) = (parts.next()?, parts.next()?, parts.next());
-    if rest.is_some() || validate_name(name).is_err() {
-        return None;
-    }
+    let (name, score) = line.trim().rsplit_once(char::is_whitespace)?;
+    let name = name.trim_end();
+    validate_name(name).ok()?;
     Some(ScoreEntry {
         name: name.to_string(),
         score: score.parse().ok()?,
     })
 }
 
-fn validate_name(name: &str) -> Result<(), ScoreError> {
+/// Checks a high-score name: 1 to [`NAME_LEN`] characters of letters, digits, `- _ . '` and
+/// spaces, with no space at either end. Front-ends call it to explain a bad name while typing.
+pub fn validate_name(name: &str) -> Result<(), ScoreError> {
     if name.chars().count() > NAME_LEN {
         return Err(ScoreError::NameTooLong);
     }
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) {
+    let allowed = |c: char| c.is_alphanumeric() || c == ' ' || NAME_PUNCTUATION.contains(&c);
+    if name.trim().is_empty() || name.trim() != name || !name.chars().all(allowed) {
         return Err(ScoreError::InvalidName(name.to_string()));
     }
     Ok(())
@@ -224,17 +236,49 @@ mod tests {
     fn bad_names_are_rejected() {
         let mut scores = HighScores::new();
         assert!(matches!(
-            scores.insert("ABCD", 10),
+            scores.insert("SEVENTEEN LETTERS", 10),
             Err(ScoreError::NameTooLong)
         ));
-        assert!(matches!(
-            scores.insert("A B", 10),
-            Err(ScoreError::InvalidName(_))
-        ));
-        assert!(matches!(
-            scores.insert("", 10),
-            Err(ScoreError::InvalidName(_))
-        ));
+        for bad in ["", "   ", " ANN", "ANN ", "A*B", "TAB\tNAME", "NEW\nLINE"] {
+            assert!(
+                matches!(scores.insert(bad, 10), Err(ScoreError::InvalidName(_))),
+                "{bad:?}"
+            );
+        }
+        assert!(scores.entries().is_empty());
+    }
+
+    #[test]
+    fn full_names_with_spaces_and_punctuation_are_accepted() {
+        let mut scores = HighScores::new();
+        let names = ["Ridwan Alam", "Jean-Luc O'Neil", "ann_2.0", "ÉLODIE"];
+        for (i, name) in names.into_iter().enumerate() {
+            let rank = scores.insert(name, 100 - i as u32).unwrap();
+            assert_eq!(rank, Some(i), "{name}");
+        }
+        assert!(
+            validate_name("SIXTEEN LETTERSS").is_ok(),
+            "exactly NAME_LEN"
+        );
+    }
+
+    #[test]
+    fn names_with_spaces_round_trip_through_the_file() {
+        let scores = table(&[("Ridwan Alam", 900), ("ANN", 300)]);
+        assert_eq!(scores.to_string(), "Ridwan Alam 900\nANN 300\n");
+        assert_eq!(
+            HighScores::try_from(scores.to_string().as_str()).unwrap(),
+            scores
+        );
+        // Old three-letter files still load.
+        let old = HighScores::try_from("BOB 50\nANN 300\n").unwrap();
+        assert_eq!(old.entries()[0].name, "ANN");
+    }
+
+    #[test]
+    fn an_empty_name_asks_to_type_one() {
+        let err = validate_name("  ").unwrap_err();
+        assert_eq!(err.to_string(), "type a name first");
     }
 
     #[test]
@@ -258,8 +302,9 @@ mod tests {
         for (text, line) in [
             ("ANN 300\nBOB lots\n", 2),
             ("ANN\n", 1),
-            ("ANN 1 2\n", 1),
-            ("\nTOOLONG 5\n", 2),
+            ("ANN 1 x\n", 1),
+            ("ANN *2 5\n", 1),
+            ("\nSEVENTEEN LETTERS 5\n", 2),
         ] {
             assert!(
                 matches!(HighScores::try_from(text), Err(ScoreError::Corrupt { line: l }) if l == line),
